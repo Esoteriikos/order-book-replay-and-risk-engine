@@ -26,6 +26,10 @@ jobs:
           --source "$SOURCE; own fills are a seeded 2% sample of visible executions"
       - name: Book layouts and order tables
         run: uv run obr layouts --data data/lobster --out out/layouts.json --source "$SOURCE"
+      - name: A damaged feed
+        run: >
+          uv run obr disturb --data data/lobster --report out/damage.json --source "$SOURCE"
+          --drop 0.001 --burst 5 --repeat 0.01 --late 300 --garble 0.0005
       - name: Long and wide feeds
         run: uv run obr load --out out/load.json
       - name: Sixteen million messages in a container limited to 64 MB

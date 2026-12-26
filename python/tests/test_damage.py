@@ -7,7 +7,7 @@ from pathlib import Path
 import pytest
 
 from obr.cli import read_checkpoints
-from obr.disturb import Damage, disturb
+from obr.disturb import Damage, disturb, report
 from obr.lobster import read_messages
 from obr.window import write_window
 
@@ -56,6 +56,14 @@ def test_every_loss_is_found_and_the_book_recovers(
     # Losses after the last message to arrive cannot be seen.
     assert 0 <= d["dropped"] + d["garbled"] - p["lost"] <= 10
     assert p["verify_mismatches"] == 0
+
+
+def test_report_counts_what_was_sent_and_found(engine: Path, prepared: str) -> None:
+    r = report([prepared], "generated", Damage(drop=0.01, burst=4, repeat=0.02, late=20))
+    one = r["instruments"]["SYN0"]
+    assert one["found"]["repeated"] == one["sent"]["repeated"]
+    assert one["depth"]["left as is"]["verify_mismatches"] > 0
+    assert one["depth"]["reloaded"]["verify_mismatches"] == 0
 
 
 def test_the_baseline_refuses_a_numbered_feed(prepared: str, tmp_path: Path) -> None:
