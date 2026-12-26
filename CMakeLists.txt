@@ -37,6 +37,10 @@ target_link_libraries(obr_core PUBLIC Threads::Threads)
 add_executable(obr-replay cpp/src/main.cpp)
 target_link_libraries(obr-replay PRIVATE obr_core)
 
+# Replays the same messages through other book layouts and order tables.
+add_executable(obr-layouts cpp/compare/main.cpp)
+target_link_libraries(obr-layouts PRIVATE obr_core)
+
 if(OBR_BUILD_TESTS)
   include(FetchContent)
   FetchContent_Declare(Catch2
@@ -47,8 +51,10 @@ if(OBR_BUILD_TESTS)
   add_executable(obr-tests
     cpp/tests/test_book.cpp
     cpp/tests/test_histogram.cpp
+    cpp/tests/test_layouts.cpp
     cpp/tests/test_order_map.cpp
     cpp/tests/test_replay.cpp)
+  target_include_directories(obr-tests PRIVATE cpp/compare)
   target_link_libraries(obr-tests PRIVATE obr_core Catch2::Catch2WithMain)
   list(APPEND CMAKE_MODULE_PATH ${catch2_SOURCE_DIR}/extras)
   include(CTest)

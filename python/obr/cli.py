@@ -216,6 +216,18 @@ def cmd_measure(args: argparse.Namespace) -> int:
     return 0
 
 
+def cmd_layouts(args: argparse.Namespace) -> int:
+    from obr.layouts import compare, table
+
+    report = compare(_resolve_inputs(args), args.source, args.repeats)
+    out = Path(args.out)
+    out.parent.mkdir(parents=True, exist_ok=True)
+    out.write_text(json.dumps(report, indent=2) + "\n", newline="\n")
+    print(table(report))
+    print(f"wrote {out}")
+    return 0
+
+
 def main(argv: list[str] | None = None) -> int:
     ap = argparse.ArgumentParser(prog="obr", description=__doc__)
     sub = ap.add_subparsers(dest="cmd", required=True)
@@ -296,6 +308,13 @@ def main(argv: list[str] | None = None) -> int:
     p.add_argument("--engine-runs", type=int, default=9)
     p.add_argument("--baseline-runs", type=int, default=3)
     p.set_defaults(fn=cmd_measure)
+
+    p = sub.add_parser("layouts", help="compare book layouts and order tables")
+    _add_inputs(p)
+    p.add_argument("--out", required=True, help="JSON report")
+    p.add_argument("--source", required=True, help="where the data comes from, for the report")
+    p.add_argument("--repeats", type=int, default=21)
+    p.set_defaults(fn=cmd_layouts)
 
     args = ap.parse_args(argv)
     return args.fn(args)
