@@ -1,0 +1,75 @@
+{
+  "source": "LOBSTER level-10 samples, AMZN and GOOG, 2012-06-21",
+  "damage": {
+    "drop": 0.001,
+    "burst": 5,
+    "repeat": 0.01,
+    "late": 300,
+    "garble": 0.0005,
+    "seed": 1
+  },
+  "instruments": {
+    "AMZN": {
+      "sent": {
+        "messages": 269748,
+        "dropped": 220,
+        "repeated": 2814,
+        "garbled": 130
+      },
+      "found": {
+        "bad_lines": 133,
+        "reordered": 256760,
+        "repeated": 2811,
+        "strays": 0,
+        "gaps": 174,
+        "lost": 350,
+        "resyncs": 174
+      },
+      "depth": {
+        "left as is": {
+          "verify_rows": 269571,
+          "verify_mismatches": 258755
+        },
+        "reloaded": {
+          "verify_rows": 269571,
+          "verify_mismatches": 0
+        }
+      }
+    },
+    "GOOG": {
+      "sent": {
+        "messages": 147916,
+        "dropped": 115,
+        "repeated": 1497,
+        "garbled": 64
+      },
+      "found": {
+        "bad_lines": 66,
+        "reordered": 140463,
+        "repeated": 1495,
+        "strays": 0,
+        "gaps": 87,
+        "lost": 179,
+        "resyncs": 87
+      },
+      "depth": {
+        "left as is": {
+          "verify_rows": 147823,
+          "verify_mismatches": 141216
+        },
+        "reloaded": {
+          "verify_rows": 147823,
+          "verify_mismatches": 0
+        }
+      }
+    }
+  },
+  "system": {
+    "platform": "Linux-7.0.0-1020-azure-x86_64-with-glibc2.39",
+    "python": "3.12.3",
+    "compiler": "GNU 13.3.0",
+    "cpu": "AMD EPYC 9V74 80-Core Processor",
+    "load_average_after": 1.27197265625,
+    "commit": "deb8736"
+  }
+}

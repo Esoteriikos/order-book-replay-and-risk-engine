@@ -6,6 +6,7 @@
 set -euo pipefail
 messages=$1 out=$2
 shift 2
+mkdir -p .tmp "$(dirname "$out")"
 dir=$(mktemp -d "$PWD/.tmp/ceiling.XXXX")
 trap 'docker run --rm -v "$dir:/data" --entrypoint rm obr -rf /data/out; rm -rf "$dir"' EXIT
 docker build -q -t obr . >/dev/null

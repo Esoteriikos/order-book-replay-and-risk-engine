@@ -21,3 +21,4 @@ node_modules/
 Thumbs.db
 /PLAN.md
 /.tmp/
+/out/
