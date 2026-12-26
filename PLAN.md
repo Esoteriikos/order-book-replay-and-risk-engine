@@ -8,8 +8,14 @@ From the roadmap in `Github_Updates/github-roadmap.md`. Standards in `Github_Upd
 
 ## Status
 
-Level 1 in progress. Engine and C++ tests done; Python package, stream, view
-and README results to follow.
+Level 2 of 4, 2026-12-26.
+
+- Level 1: every criterion below is met.
+- Level 2: `results/lobster.json` and `results/small.json`, summarised in the
+  README. Measured while other work held the CPU at 100%; worth repeating on an
+  idle machine, mainly for throughput.
+- Next, level 3: the order-id map, and the flat array measured against
+  `std::map` and a sorted vector.
 
 ## The question
 
@@ -177,3 +183,9 @@ Level 4 (proven): corrupt and out-of-order feeds, memory ceilings, a write-up.
   the day.
 - 2026-12-26: compiled with `-ffp-contract=off`, so fused multiply-add cannot
   change risk values between machines or against the Python reference.
+- 2026-12-26: two-level bitmap, after profiling showed that messages emptying a
+  side set the p99 at about 2 us.
+- 2026-12-26: throughput includes writing the log for both the engine and the
+  baseline. The first measurement counted it only for the engine.
+- 2026-12-26: VaR has a one-message horizon. It exercises the update path and
+  is not a desk risk number.
