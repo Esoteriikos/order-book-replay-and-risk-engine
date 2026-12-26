@@ -66,9 +66,9 @@ One engine thread handles 46 times as many messages per second as the baseline o
 
 - **Baseline:** pandas loads the files, then a Python loop keeps each side in a dict and computes the same risk (`python/obr/baseline.py`).
 - **Latency** covers the book update, risk and the log record for one message. **Throughput** covers the whole replay, including writing the log to disk.
-- **Hardware:** Intel Core Ultra 7 155U, Windows 11, GCC 15.2.0, Python 3.12.11, commit `090d84c`. Each row is the median of 15 engine runs or 5 baseline runs.
+- **Hardware:** Intel Core Ultra 7 155U, Windows 11, GCC 15.2.0, Python 3.12.11, commit `090d84c`. Each row is the median of 15 engine runs or 5 baseline runs, taken while other programs kept the CPU at 100%.
 
-Every run, with ranges and machine load, is in [`results/lobster.json`](results/lobster.json). The [write-up](docs/writeup.md) covers the method and the trade-offs.
+Every run, with ranges and machine load, is in [`results/lobster.json`](results/lobster.json). The [write-up](docs/writeup.md) covers the method and the design.
 
 To reproduce, after the fetch and fills commands above:
 

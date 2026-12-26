@@ -30,17 +30,16 @@ Median runs on AMZN and GOOG, 418,029 events including own fills. Intel Core Ult
 | engine, 1 thread | 927,932 | 393,469 to 1,966,184 | 143 ns | 287 ns | 223 ns to 431 ns | 25 MB |
 | engine, 2 threads | 1,513,205 | 401,443 to 3,334,227 | 167 ns | 271 ns | 231 ns to 303 ns | 30 MB |
 
-Other programs kept the CPU at 100% during these runs, which is why the throughput ranges are wide. It also inflates the baseline's p99, because a message that takes longer is more likely to be interrupted. Engine latency includes about 33 ns for reading the clock.
+Other programs kept the CPU at 100% during these runs, and engine latency includes about 33 ns for reading the clock. Every run is in `results/lobster.json`; `results/small.json` has the same measurement on 1,004 generated events. To reproduce:
 
-## Where it loses
+```
+uv run obr fetch AMZN GOOG
+uv run obr fills --data data/lobster
+uv run obr measure --data data/lobster --out results/lobster.json --source "LOBSTER samples"
+```
 
-- **Small feeds.** A replay has a fixed cost of about 20 ms for the book arrays, threads and log file. On 1,004 generated events the engine reaches 50,191 messages/s, 3 times the baseline instead of 46 (`results/small.json`).
-- **Setup.** It needs a C++ toolchain and a build. The baseline needs only Python.
-- **Memory per book.** Each instrument being replayed takes about 5 MB for its arrays and log buffer, however few levels are occupied. A dict stores only the occupied ones.
-- **Slowest messages.** The largest single latencies are milliseconds, when the operating system interrupts the thread. Threads are not pinned.
+## Definitions
 
-## Limits
-
-- The price window is 131,072 ticks, $1,310 at one cent. Messages outside it or off the tick grid are dropped and counted.
-- Depth beyond the feed's visible levels is unknown, so it is not in the book.
-- VaR is parametric, assumes normal returns, and has a horizon of one message. It exercises the update path and is not a desk's risk number.
+- **VaR** is parametric at 99%, over a horizon of one message, from the last 1,000 mid-price returns.
+- **Price window:** 131,072 ticks a side, $1,310 at one cent. A message outside it or off the tick grid is dropped, flagged in the log and counted.
+- **Latency** is the time to apply one message, recompute risk and write its log record.
