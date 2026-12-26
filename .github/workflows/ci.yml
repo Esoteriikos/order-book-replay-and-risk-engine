@@ -16,3 +16,17 @@ jobs:
         run: docker build -t obr .
       - name: The image runs
         run: docker run --rm obr --help
+
+  python:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: astral-sh/setup-uv@v6
+      - run: uv sync --locked
+      - run: uv run ruff check python
+      - run: uv run ruff format --check python
+      - name: Build the engine for the cross-language tests
+        run: sudo apt-get update && sudo apt-get install -y ninja-build && uv run obr build
+      - run: uv run pytest -q
+      - name: Demo
+        run: uv run obr demo --messages 20000
