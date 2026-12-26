@@ -13,8 +13,9 @@ from pathlib import Path
 import numpy as np
 import pandas as pd
 
-from obr.book import Book, Risk
+from obr.book import Book, Orders, Risk
 from obr.lobster import (
+    EXECUTE,
     FLAG_ONE_SIDED,
     FLAG_OWN_FILL,
     OWN_FILL,
@@ -40,6 +41,11 @@ def replay_instrument(
     book = Book()
     book.seed(*seed)
     risk = Risk(window, z)
+    order_ids = df["order_id"].to_numpy(dtype=np.int64)
+    id_only = bool(((df["direction"] == 0) & (df["type"] <= EXECUTE)).any())
+    orders = Orders() if id_only else None
+    if orders is not None and first:
+        orders.resolve(*df.attrs["seed_message"])  # already in the seed book
     n = len(df)
     types = df["type"].to_numpy(dtype=np.int64)
     sides = df["direction"].to_numpy(dtype=np.int64)
@@ -64,7 +70,12 @@ def replay_instrument(
             risk.on_fill(side, int(sizes[i]))
             flags |= FLAG_OWN_FILL
         else:
-            book.apply(typ, side, int(prices[i]), int(sizes[i]))
+            if orders is None:
+                book.apply(typ, side, int(prices[i]), int(sizes[i]))
+            else:
+                known = orders.resolve(typ, int(order_ids[i]), side, int(prices[i]), int(sizes[i]))
+                if known is not None:
+                    book.apply(typ, *known)
             for _ in range(window_n[i]):
                 book.set(*next(next_window))
         bid, ask, bid_sz, ask_sz = risk.update(book)

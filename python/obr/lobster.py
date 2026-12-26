@@ -58,6 +58,8 @@ def _read_csv(path: str | Path, columns: list[str]) -> pd.DataFrame:
     if not df["time"].iloc[:1].str.match(r"\s*\d").all():  # header row
         df = pd.read_csv(path, header=0, names=columns, dtype={"time": str})
     df["ts_ns"] = time_to_ns(df["time"])
+    if df["price"].dtype.kind == "f":  # empty where the feed gives only the order id
+        df[["price", "direction"]] = df[["price", "direction"]].fillna(0).astype(np.int64)
     return df
 
 
@@ -91,10 +93,15 @@ def load_events(message_path: str | Path) -> tuple[pd.DataFrame, tuple[dict, dic
         events["window_n"] = np.bincount(rows, minlength=len(events))
     seed: tuple[dict, dict] = ({}, {})
     first = 0
+    seed_message = None
     ob_path = sibling_path(message_path, "orderbook")
     if ob_path.exists():
         seed = seed_from_row(pd.read_csv(ob_path, header=None, nrows=1).to_numpy(np.int64)[0])
         if (seed[0] or seed[1]) and len(events):
+            m0 = events.iloc[0]
+            seed_message = tuple(
+                int(m0[c]) for c in ("type", "order_id", "direction", "price", "size")
+            )
             events = events.iloc[1:]
             first = 1
     fills_path = sibling_path(message_path, "fills")
@@ -102,7 +109,9 @@ def load_events(message_path: str | Path) -> tuple[pd.DataFrame, tuple[dict, dic
         fills = read_fills(fills_path).assign(type=OWN_FILL, order_id=0, window_n=0)
         events = pd.concat([events, fills[events.columns]], ignore_index=True)
         events = events.sort_values("ts_ns", kind="stable")
-    return events.reset_index(drop=True), seed, first
+    events = events.reset_index(drop=True)
+    events.attrs["seed_message"] = seed_message
+    return events, seed, first
 
 
 def read_window(message_path: str | Path) -> list[tuple[int, int, int]]:

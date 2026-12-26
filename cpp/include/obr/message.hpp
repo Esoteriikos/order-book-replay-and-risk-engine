@@ -22,7 +22,7 @@ struct Message {
   int32_t price;       // 1e-4 dollars
   int32_t size;
   uint8_t type;        // MsgType
-  int8_t side;         // +1 buy, -1 sell
+  int8_t side;         // +1 buy, -1 sell, 0 if the feed gives only the order id
   uint16_t window_n;   // window updates to apply right after this message
   uint8_t pad_[4]{};
 };

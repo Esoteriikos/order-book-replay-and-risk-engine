@@ -104,6 +104,37 @@ class Book:
         return h
 
 
+class Orders:
+    """Resting orders by id, for feeds that name only the order. Mirrors obr::OrderMap."""
+
+    def __init__(self) -> None:
+        self.by_id: dict[int, list[int]] = {}  # id -> [side, price, size]
+
+    def resolve(
+        self, typ: int, oid: int, side: int, price: int, size: int
+    ) -> tuple[int, int, int] | None:
+        """(side, price, size) to apply, or None for an order never seen."""
+        if typ == ADD:
+            if oid in self.by_id:
+                return None
+            self.by_id[oid] = [side, price, size]
+            return side, price, size
+        if typ not in (CANCEL, DELETE, EXECUTE):
+            return side, price, size
+        order = self.by_id.get(oid)
+        if order is None:
+            return (side, price, size) if side else None
+        if not side:
+            side, price = order[0], order[1]
+            if typ == DELETE or size > order[2]:
+                size = order[2]
+        if typ == DELETE or size >= order[2]:
+            del self.by_id[oid]
+        else:
+            order[2] -= size
+        return side, price, size
+
+
 class Risk:
     """Rolling parametric VaR. Mirrors obr::Risk."""
 

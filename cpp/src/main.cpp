@@ -29,6 +29,8 @@ void usage() {
       "  --z Z                 VaR quantile (default 2.326)\n"
       "  --tick T              price tick in 1e-4 dollars (default 100)\n"
       "  --top N               depth levels for verify and snapshot (default 10)\n"
+      "  --track-orders        keep every order by id; on by itself for feeds whose\n"
+      "                        cancels and executions give only the id\n"
       "  --verify              compare top-N with the orderbook file after each message\n"
       "  --no-timing           skip per-message rdtsc; report throughput only\n"
       "  --snapshot-at SEQ     write the book after message SEQ to snapshots.csv (repeatable)\n"
@@ -76,6 +78,7 @@ int main(int argc, char** argv) {
     else if (a == "--tick") tick = std::stoi(need("--tick"));
     else if (a == "--top") cfg.top_n = std::stoi(need("--top"));
     else if (a == "--verify") cfg.verify = true;
+    else if (a == "--track-orders") cfg.track_orders = true;
     else if (a == "--no-timing") cfg.timing = false;
     else if (a == "--snapshot-at") cfg.snapshot_at.push_back(std::stoull(need("--snapshot-at")));
     else if (a == "--quiet") quiet = true;
@@ -170,6 +173,9 @@ int main(int argc, char** argv) {
            << ", \"window_updates\": " << r.window_updates
            << ", \"elapsed_s\": " << fmt(r.elapsed_s, 6) << ", \"flush_s\": " << fmt(r.flush_s, 6)
            << ", \"clamps\": " << r.clamps << ", \"out_of_range\": " << r.out_of_range
+           << ", \"tracked\": " << (r.tracked ? "true" : "false") << ", \"unknown_ids\": " << r.unknown_ids
+           << ", \"duplicate_ids\": " << r.duplicate_ids << ", \"id_mismatches\": " << r.id_mismatches
+           << ", \"resting_orders\": " << r.resting_orders
            << ", \"verify_rows\": " << r.verify_rows << ", \"verify_mismatches\": " << r.verify_mismatches
            << ", \"final_position\": " << r.final_position << ", \"final_var\": " << fmt(r.final_var, 6)
            << ", \"final_hash\": \"" << hash_hex(r.checkpoints.back().hash) << "\""

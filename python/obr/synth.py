@@ -1,9 +1,8 @@
 """Seeded message feed generator in the LOBSTER layout.
 
-Seeded, so the same arguments give the same files. The generator keeps a
-complete book and writes the top-N after every message, like LOBSTER's
-orderbook file. The seed row (row 0) holds at most N levels per side so the
-engine, which seeds from that row, can match every later row exactly.
+Seeded, so the same arguments give the same files. Every order is tracked, so
+cancels and executions name an order that is really resting. The orderbook file
+has the top N levels after each message, like LOBSTER's.
 """
 
 from __future__ import annotations
@@ -39,6 +38,7 @@ class SynthConfig:
     start_s: int = 34_200  # 09:30
     end_s: int = 57_600  # 16:00
     mean_gap_us: float = 200.0
+    id_only: bool = False  # leave price and direction out of cancels and executions
 
 
 def _row(bids: dict[int, int], asks: dict[int, int], levels: int) -> str:
@@ -52,101 +52,110 @@ def _row(bids: dict[int, int], asks: dict[int, int], levels: int) -> str:
     return ",".join(map(str, cols))
 
 
+class _Orders:
+    """Every resting order, with first-in first-out queues per level."""
+
+    def __init__(self) -> None:
+        self.queues: dict[int, dict[int, list[int]]] = {1: {}, -1: {}}
+        self.sizes: dict[int, dict[int, int]] = {1: {}, -1: {}}
+        self.orders: dict[int, list[int]] = {}  # id -> [side, price, size]
+        self.ids: dict[int, list[int]] = {1: [], -1: []}  # may hold ids already gone
+
+    def add(self, oid: int, side: int, price: int, size: int) -> None:
+        self.orders[oid] = [side, price, size]
+        self.queues[side].setdefault(price, []).append(oid)
+        self.sizes[side][price] = self.sizes[side].get(price, 0) + size
+        self.ids[side].append(oid)
+
+    def take(self, oid: int, size: int) -> bool:
+        """Remove shares from an order; True if it is gone."""
+        side, price, have = order = self.orders[oid]
+        order[2] = have - size
+        self.sizes[side][price] -= size
+        if order[2] > 0:
+            return False
+        del self.orders[oid]
+        self.queues[side][price].remove(oid)
+        if not self.queues[side][price]:
+            del self.queues[side][price], self.sizes[side][price]
+        return True
+
+    def pick(self, side: int, rng: random.Random) -> int:
+        ids = self.ids[side]
+        while True:
+            k = rng.randrange(len(ids))
+            oid = ids[k]
+            if oid in self.orders:
+                return oid
+            ids[k] = ids[-1]
+            ids.pop()
+
+
 def generate_instrument(name: str, cfg: SynthConfig, rng: random.Random, out_dir: Path) -> dict:
+    """Start from an empty book, so every order in the feed has its add in the feed."""
     tick, levels = cfg.tick, cfg.levels
     mid = cfg.mid + rng.randint(-50, 50) * tick
-    bids: dict[int, int] = {}
-    asks: dict[int, int] = {}
-    # Seed: `levels` levels a side, sizes in round lots.
-    for i in range(levels):
-        bids[mid - tick * (i + 1)] = 100 * rng.randint(1, 20)
-        asks[mid + tick * (i + 1)] = 100 * rng.randint(1, 20)
-
-    span_ns = (cfg.end_s - cfg.start_s) * 1_000_000_000
+    book = _Orders()
     t_ns = cfg.start_s * 1_000_000_000
+    end_ns = cfg.end_s * 1_000_000_000 - 1
     gap_ns = cfg.mean_gap_us * 1000.0
-    oid = 1
+    next_id = 1
     msgs: list[str] = []
     rows: list[str] = []
 
-    def emit(typ: int, size: int, price: int, side: int) -> None:
-        nonlocal oid
-        msgs.append(f"{format_time(t_ns)},{typ},{oid},{size},{price},{side}")
-        rows.append(_row(bids, asks, levels))
-        oid += 1
+    def emit(typ: int, oid: int, size: int, price: int, side: int) -> None:
+        where = "," if cfg.id_only and typ != ADD else f"{price},{side}"
+        msgs.append(f"{format_time(t_ns)},{typ},{oid},{size},{where}")
+        rows.append(_row(book.sizes[1], book.sizes[-1], levels))
 
-    # Message 0 is already reflected in row 0 (the seed), as in LOBSTER.
-    first_px = mid + tick
-    asks[first_px] += 100
-    emit(ADD, 100, first_px, -1)
+    def add(side: int, price: int, size: int) -> None:
+        nonlocal next_id
+        book.add(next_id, side, price, size)
+        emit(ADD, next_id, size, price, side)
+        next_id += 1
 
-    pressure = 0.0  # slow-moving buy/sell pressure so the mid drifts
+    for i in range(levels):
+        for side in (-1, 1):
+            add(side, mid - side * tick * (i + 1), 100 * rng.randint(1, 20))
+
+    pressure = 0.0  # slow-moving buy or sell pressure, so the mid drifts
     while len(msgs) < cfg.messages:
-        t_ns += int(rng.expovariate(1.0 / gap_ns)) + 1
-        if t_ns >= cfg.start_s * 1_000_000_000 + span_ns:
-            t_ns = cfg.start_s * 1_000_000_000 + span_ns - 1
+        t_ns = min(end_ns, t_ns + int(rng.expovariate(1.0 / gap_ns)) + 1)
         pressure = 0.98 * pressure + rng.gauss(0.0, 0.05)
-        buy = rng.random() < 0.5 + max(-0.3, min(0.3, pressure))
-        side = 1 if buy else -1
-        book = bids if buy else asks
-        other = asks if buy else bids
+        side = 1 if rng.random() < 0.5 + max(-0.3, min(0.3, pressure)) else -1
+        own, other = book.sizes[side], book.sizes[-side]
+        # Signed prices, so that larger is always closer to the touch.
+        best = max(p * side for p in own)
+        far = min(p * side for p in other)
         u = rng.random()
         # Keep a few levels a side: a liquid stock is never one-sided for long.
-        if len(book) < levels // 2 or u < 0.45:
-            # passive add near the touch, deeper with geometric decay
-            if book:
-                best = max(book) if buy else min(book)
-            else:
-                best = (
-                    (min(other) - tick) if buy and other else (max(other) + tick) if other else mid
-                )
+        if len(own) < levels // 2 or u < 0.45:
             depth = 0
             while depth < levels * 2 and rng.random() < 0.6:
                 depth += 1
-            price = best - depth * tick if buy else best + depth * tick
+            price = best - depth * tick
             # Step inside a wide spread, or executions would pull the sides apart.
-            if book and other:
-                gap = abs(min(other) - max(book)) if buy else abs(min(book) - max(other))
-                room = gap // tick - 1
-                if room > 0 and rng.random() < 0.5:
-                    price = best + side * tick * rng.randint(1, (room + 1) // 2)
-            # do not cross the book
-            if buy and other and price >= min(other):
-                price = min(other) - tick
-            if not buy and other and price <= max(other):
-                price = max(other) + tick
-            size = 100 * rng.randint(1, 10)
-            book[price] = book.get(price, 0) + size
-            emit(ADD, size, price, side)
+            room = (far - best) // tick - 1
+            if room > 0 and rng.random() < 0.5:
+                price = best + tick * rng.randint(1, (room + 1) // 2)
+            add(side, price * side, 100 * rng.randint(1, 10))
         elif u < 0.80:
-            price = rng.choice(list(book))
-            have = book[price]
-            if rng.random() < 0.5 and have > 100:
-                size = 100 * rng.randint(1, have // 100 - 1) if have >= 200 else have
-                typ = CANCEL
+            oid = book.pick(side, rng)
+            _, price, have = book.orders[oid]
+            if have >= 200 and rng.random() < 0.5:
+                size = 100 * rng.randint(1, have // 100 - 1)
+                book.take(oid, size)
+                emit(CANCEL, oid, size, price, side)
             else:
-                size = have
-                typ = DELETE
-            if size >= have:
-                size = have
-                del book[price]
-            else:
-                book[price] -= size
-            emit(typ, size, price, side)
-        else:
-            # aggressive order from the other side executes against our touch
-            if len(other) < levels // 2:
-                continue
-            price = min(other) if buy else max(other)
-            # 'other' here is the side being hit: a buy aggressor hits asks.
-            hit = other
-            have = hit[price]
-            size = min(have, 100 * rng.randint(1, 5))
-            if size >= have:
-                del hit[price]
-            else:
-                hit[price] -= size
-            emit(EXECUTE, size, price, -side)
+                book.take(oid, have)
+                emit(DELETE, oid, have, price, side)
+        elif len(other) >= levels // 2:
+            # An aggressive order trades with the oldest order at the other touch.
+            price = far * side
+            oid = book.queues[-side][price][0]
+            size = min(book.orders[oid][2], 100 * rng.randint(1, 5))
+            book.take(oid, size)
+            emit(EXECUTE, oid, size, price, -side)
 
     base = f"{name}_{cfg.date}_{cfg.start_s * 1000}_{cfg.end_s * 1000}"
     out_dir.mkdir(parents=True, exist_ok=True)
@@ -169,7 +178,7 @@ def generate_instrument(name: str, cfg: SynthConfig, rng: random.Random, out_dir
         "message_path": str(out_dir / f"{base}_message_{levels}.csv"),
         "messages": len(msgs),
         "fills": len(fills),
-        "final_levels": [len(bids), len(asks)],
+        "resting_orders": len(book.orders),
     }
 
 

@@ -45,8 +45,9 @@ def test_stream_sends_the_logged_risk_with_matching_depth(feed: list[str], log_d
         assert update["seq"] == rec["seq"]
         assert update["position"] == rec["position"]
         assert update["var"] == rec["var"]
-        assert update["bids"][0] == [rec["bid"], rec["bid_sz"]]
-        assert update["asks"][0] == [rec["ask"], rec["ask_sz"]]
+        for side, px, size in (("bids", "bid", "bid_sz"), ("asks", "ask", "ask_sz")):
+            top = update[side][0] if update[side] else [0, 0]
+            assert top == [rec[px], rec[size]]
         assert len(update["bids"]) <= 10
         assert update["sent_ms"] > 0
 

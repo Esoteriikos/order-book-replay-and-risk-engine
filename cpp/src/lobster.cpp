@@ -129,8 +129,14 @@ std::vector<Message> load_messages(const std::string& path) {
     m.type = static_cast<uint8_t>(to_int<int>(f.b[1], f.e[1], "type", line));
     m.order_id = to_int<uint64_t>(f.b[2], f.e[2], "order id", line);
     m.size = to_int<int32_t>(f.b[3], f.e[3], "size", line);
-    m.price = to_int<int32_t>(f.b[4], f.e[4], "price", line);
-    m.side = static_cast<int8_t>(to_int<int>(f.b[5], f.e[5], "direction", line));
+    // Cancels, deletes and executions may leave price and direction empty.
+    const bool id_only = f.b[4] == f.e[4] && m.type >= kCancel && m.type <= kExecute;
+    if (!id_only) {
+      m.price = to_int<int32_t>(f.b[4], f.e[4], "price", line);
+      m.side = static_cast<int8_t>(to_int<int>(f.b[5], f.e[5], "direction", line));
+      if (m.type <= kExecute && m.side != 1 && m.side != -1)
+        throw std::runtime_error("bad direction on line " + std::to_string(line) + " of " + path);
+    }
     if (m.type <= kExecute && m.size < 0)
       throw std::runtime_error("negative size on line " + std::to_string(line) + " of " + path);
     out.push_back(m);
@@ -243,6 +249,7 @@ InstrumentInput load_instrument(const std::string& message_path, int32_t tick) {
   in.tick = tick;
   std::vector<Message> feed = load_messages(message_path);
   in.feed_count = feed.size();
+  for (const Message& m : feed) in.id_only |= m.side == 0 && m.type <= kExecute;
 
   std::string ob = sibling_path(message_path, "orderbook");
   if (!ob.empty() && std::filesystem::exists(ob)) {
@@ -274,6 +281,7 @@ InstrumentInput load_instrument(const std::string& message_path, int32_t tick) {
   // Row 0 is the book after message 0, so message 0 is already in the seed.
   if (!in.seed.empty() && !feed.empty()) {
     in.first_seq = 1;
+    in.seed_message = feed.front();
     feed.erase(feed.begin());
   }
   in.messages = merge_by_time(feed, fills);
