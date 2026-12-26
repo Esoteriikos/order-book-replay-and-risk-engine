@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import os
 import platform
+import re
 import shutil
 import subprocess
 import sys
@@ -57,6 +58,17 @@ def build(tests: bool = False) -> Path:
     if not exe.exists():
         sys.exit(f"build finished but {exe} is missing")
     return exe
+
+
+def compiler() -> str:
+    """Compiler id and version from the CMake build directory."""
+    for f in (ROOT / "build" / "CMakeFiles").glob("*/CMakeCXXCompiler.cmake"):
+        text = f.read_text()
+        found = [
+            re.search(rf'set\(CMAKE_CXX_COMPILER_{k} "([^"]*)"\)', text) for k in ("ID", "VERSION")
+        ]
+        return " ".join(m.group(1) for m in found if m)
+    return "unknown"
 
 
 def run_engine(args: list[str], env: dict | None = None) -> subprocess.CompletedProcess:

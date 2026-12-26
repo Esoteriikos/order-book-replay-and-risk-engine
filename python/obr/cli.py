@@ -1,16 +1,14 @@
-"""`obr` command line: synth, replay, baseline, compare, stream, demo."""
+"""`obr` command line: data, replay, baseline, compare, measure, stream, demo."""
 
 from __future__ import annotations
 
 import argparse
 import csv
 import json
-import platform
-import subprocess
 import sys
 from pathlib import Path
 
-from obr.build import ROOT, build, run_engine
+from obr.build import build, run_engine
 
 
 def _add_inputs(p: argparse.ArgumentParser) -> None:
@@ -203,35 +201,15 @@ def cmd_demo(args: argparse.Namespace) -> int:
     return r.returncode
 
 
-def cmd_sysinfo(args: argparse.Namespace) -> int:
-    info = {
-        "platform": platform.platform(),
-        "machine": platform.machine(),
-        "python": sys.version.split()[0],
-    }
-    try:
-        if platform.system() == "Windows":
-            cpu = subprocess.run(
-                ["powershell", "-NoProfile", "-Command", "(Get-CimInstance Win32_Processor).Name"],
-                capture_output=True,
-                text=True,
-            ).stdout.strip()
-        else:
-            cpu = ""
-            for line in Path("/proc/cpuinfo").read_text().splitlines():
-                if line.startswith("model name"):
-                    cpu = line.split(":", 1)[1].strip()
-                    break
-        info["cpu"] = cpu
-    except Exception as e:  # noqa: BLE001
-        info["cpu"] = f"unknown ({e})"
-    try:
-        info["commit"] = subprocess.run(
-            ["git", "rev-parse", "--short", "HEAD"], cwd=ROOT, capture_output=True, text=True
-        ).stdout.strip()
-    except Exception:  # noqa: BLE001
-        info["commit"] = "unknown"
-    print(json.dumps(info, indent=2))
+def cmd_measure(args: argparse.Namespace) -> int:
+    from obr.measure import measure, table
+
+    report = measure(_resolve_inputs(args), args.source, args.engine_runs, args.baseline_runs)
+    out = Path(args.out)
+    out.parent.mkdir(parents=True, exist_ok=True)
+    out.write_text(json.dumps(report, indent=2) + "\n", newline="\n")
+    print(table(report))
+    print(f"wrote {out}")
     return 0
 
 
@@ -306,8 +284,13 @@ def main(argv: list[str] | None = None) -> int:
     p.add_argument("--regen", action="store_true")
     p.set_defaults(fn=cmd_demo)
 
-    p = sub.add_parser("sysinfo", help="print CPU, OS, Python and commit as JSON")
-    p.set_defaults(fn=cmd_sysinfo)
+    p = sub.add_parser("measure", help="time the engine against the baseline")
+    _add_inputs(p)
+    p.add_argument("--out", required=True, help="JSON report")
+    p.add_argument("--source", required=True, help="where the data comes from, for the report")
+    p.add_argument("--engine-runs", type=int, default=9)
+    p.add_argument("--baseline-runs", type=int, default=3)
+    p.set_defaults(fn=cmd_measure)
 
     args = ap.parse_args(argv)
     return args.fn(args)

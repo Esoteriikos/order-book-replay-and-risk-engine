@@ -173,6 +173,9 @@ def run(
             r["records"].tofile(log)
             part["log"] = str(log)
         summary["partitions"].append(part)
+    from obr.measure import peak_memory_mb
+
+    summary["peak_memory_mb"] = peak_memory_mb()
     if out_dir is not None:
         with open(Path(out_dir) / "summary.json", "w") as f:
             json.dump(summary, f, indent=2)
