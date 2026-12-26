@@ -79,8 +79,10 @@ Two things are hard, and they pull against each other.
   sizes indexed by `(price - base) / tick`. The window is 2^17 ticks
   (512 KiB per side) centred on the seed mid, so the hot levels sit in a few
   contiguous cache lines. A message outside the window is counted and dropped.
-- A bitmap (one bit per level) finds the next non-empty level with `ctz`
-  after the touch empties, instead of scanning sizes.
+- A two-level bitmap (one bit per level, one summary bit per 64 levels) finds
+  the next non-empty level after the touch empties, instead of scanning sizes.
+  With one level only, a side running empty scanned all 2,048 words and took
+  about 2 us, which set the p99 on feeds where that happens.
 - Add: size += q. Cancel, delete, visible execution: size -= q, clamped at 0.
   Hidden executions, crosses and halts do not touch the book.
 - No order-id map. LOBSTER cancels carry price and side, so a level book is

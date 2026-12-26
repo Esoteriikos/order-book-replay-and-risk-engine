@@ -12,8 +12,9 @@ struct Level {
 };
 
 // Price-level book for one instrument. Each side is a flat array of sizes
-// indexed by price tick, plus a bitmap so the next non-empty level after the
-// touch empties is found with a count-trailing-zeros instead of a scan.
+// indexed by price tick, plus a two-level bitmap so the next non-empty level
+// after the touch empties is found with bit scans: one bit per level, and one
+// summary bit per 64 levels so a search over an empty side stays short.
 class Book {
  public:
   static constexpr int kLevels = 1 << 17;
@@ -56,7 +57,15 @@ class Book {
  private:
   struct Side {
     std::vector<int32_t> size;
-    std::vector<uint64_t> bits;
+    std::vector<uint64_t> bits;     // bit i: level i is non-empty
+    std::vector<uint64_t> summary;  // bit w: bits[w] is non-zero
+    void mark(int idx) {
+      bits[idx >> 6] |= 1ULL << (idx & 63);
+      summary[idx >> 12] |= 1ULL << ((idx >> 6) & 63);
+    }
+    void clear(int idx) {
+      if ((bits[idx >> 6] &= ~(1ULL << (idx & 63))) == 0) summary[idx >> 12] &= ~(1ULL << ((idx >> 6) & 63));
+    }
     int best = -1;
   };
 

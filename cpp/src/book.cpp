@@ -28,6 +28,7 @@ Book::Book(int32_t base_price, int32_t tick) : base_(base_price), tick_(tick) {
   for (Side* s : {&bid_, &ask_}) {
     s->size.assign(kLevels, 0);
     s->bits.assign(kLevels / 64, 0);
+    s->summary.assign(kLevels / 4096, 0);
     s->best = -1;
   }
 }
@@ -48,34 +49,53 @@ int Book::index_of(int32_t price) const {
   return static_cast<int>(idx);
 }
 
+namespace {
+// First set bit >= from in a bitmap, or -1.
+int scan_up(const std::vector<uint64_t>& v, int from) {
+  int w = from >> 6;
+  if (w >= static_cast<int>(v.size())) return -1;
+  uint64_t word = v[w] & (~0ULL << (from & 63));
+  while (word == 0) {
+    if (++w >= static_cast<int>(v.size())) return -1;
+    word = v[w];
+  }
+  return (w << 6) + std::countr_zero(word);
+}
+
+// Last set bit <= from in a bitmap, or -1.
+int scan_down(const std::vector<uint64_t>& v, int from) {
+  if (from < 0) return -1;
+  int w = from >> 6;
+  uint64_t word = v[w] & (~0ULL >> (63 - (from & 63)));
+  while (word == 0) {
+    if (--w < 0) return -1;
+    word = v[w];
+  }
+  return (w << 6) + 63 - std::countl_zero(word);
+}
+}  // namespace
+
 int Book::next_up(const Side& s, int from) {
   if (from >= kLevels) return -1;
-  int w = from >> 6;
-  uint64_t word = s.bits[w] & (~0ULL << (from & 63));
-  while (true) {
-    if (word) return (w << 6) + std::countr_zero(word);
-    if (++w >= static_cast<int>(s.bits.size())) return -1;
-    word = s.bits[w];
-  }
+  const int w = from >> 6;
+  if (uint64_t word = s.bits[w] & (~0ULL << (from & 63))) return (w << 6) + std::countr_zero(word);
+  const int nw = scan_up(s.summary, w + 1);
+  return nw < 0 ? -1 : (nw << 6) + std::countr_zero(s.bits[nw]);
 }
 
 int Book::next_down(const Side& s, int from) {
   if (from < 0) return -1;
-  int w = from >> 6;
-  int sh = 63 - (from & 63);
-  uint64_t word = (s.bits[w] << sh) >> sh;  // keep bits <= from
-  while (true) {
-    if (word) return (w << 6) + 63 - std::countl_zero(word);
-    if (--w < 0) return -1;
-    word = s.bits[w];
-  }
+  const int w = from >> 6;
+  if (uint64_t word = s.bits[w] & (~0ULL >> (63 - (from & 63)))) return (w << 6) + 63 - std::countl_zero(word);
+  const int nw = scan_down(s.summary, w - 1);
+  return nw < 0 ? -1 : (nw << 6) + 63 - std::countl_zero(s.bits[nw]);
 }
 
 void Book::add(Side& s, bool is_bid, int idx, int32_t q) {
   int32_t before = s.size[idx];
   s.size[idx] = before + q;
   if (before == 0 && q > 0) {
-    s.bits[idx >> 6] |= 1ULL << (idx & 63);
+    s.mark(idx);
     if (s.best < 0 || (is_bid ? idx > s.best : idx < s.best)) s.best = idx;
   }
 }
@@ -88,7 +108,7 @@ void Book::remove(Side& s, bool is_bid, int idx, int32_t q) {
   }
   s.size[idx] = after;
   if (after == 0) {
-    s.bits[idx >> 6] &= ~(1ULL << (idx & 63));
+    s.clear(idx);
     if (idx == s.best) s.best = is_bid ? next_down(s, idx - 1) : next_up(s, idx + 1);
   }
 }

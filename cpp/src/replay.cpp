@@ -54,7 +54,8 @@ struct LogWriter {
       f = std::fopen(path.c_str(), "wb");
       if (!f) throw std::runtime_error("cannot write " + path);
     }
-    buf.reserve(1 << 16);
+    buf.resize(1 << 16);  // touch the pages now, not inside the timed loop
+    buf.clear();
   }
   ~LogWriter() {
     flush();
