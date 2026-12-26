@@ -6,12 +6,16 @@ damaged feed can be checked against the true book.
 
 from __future__ import annotations
 
+import json
 import random
 import shutil
-from dataclasses import dataclass
+import tempfile
+from dataclasses import asdict, dataclass
 from pathlib import Path
 
+from obr.build import run_engine
 from obr.lobster import sibling_path
+from obr.measure import system_info
 
 
 @dataclass
@@ -55,3 +59,30 @@ def disturb(message_path: str | Path, out_dir: str | Path, d: Damage) -> dict:
     arrivals.sort(key=lambda a: a[0])  # stable
     (out / src.name).write_text("\n".join(t for _, t in arrivals) + "\n", newline="\n")
     return {"path": str(out / src.name), "messages": len(lines), **counts}
+
+
+def report(paths: list[str], source: str, damage: Damage) -> dict:
+    """Replay a damaged copy with and without reloading after gaps, checking every depth row."""
+    kept = ("bad_lines", "reordered", "repeated", "strays", "gaps", "lost", "resyncs")
+    checked = ("verify_rows", "verify_mismatches")
+    out: dict = {"source": source, "damage": asdict(damage), "instruments": {}}
+    with tempfile.TemporaryDirectory() as d:
+        bad = [disturb(p, d, damage) for p in paths]
+        runs = {}
+        for name, extra in (("left as is", []), ("reloaded", ["--resync"])):
+            args = ["--stream", "--skip-bad-lines", "--verify", "--no-timing", "--out", f"{d}/out"]
+            for b in bad:
+                args += ["--input", b["path"]]
+            r = run_engine([*args, *extra])
+            if r.returncode not in (0, 3):  # 3: some rows differ, which is the point
+                raise RuntimeError(r.stderr)
+            runs[name] = json.loads(Path(f"{d}/out/summary.json").read_text())["partitions"]
+    for i, b in enumerate(bad):
+        found = {k: runs["reloaded"][i][k] for k in kept}
+        out["instruments"][runs["reloaded"][i]["name"]] = {
+            "sent": {k: v for k, v in b.items() if k != "path"},
+            "found": found,
+            "depth": {n: {k: p[i][k] for k in checked} for n, p in runs.items()},
+        }
+    out["system"] = system_info()
+    return out

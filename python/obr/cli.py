@@ -218,9 +218,17 @@ def cmd_measure(args: argparse.Namespace) -> int:
 
 
 def cmd_disturb(args: argparse.Namespace) -> int:
-    from obr.disturb import Damage, disturb
+    from obr.disturb import Damage, disturb, report
 
     damage = Damage(args.drop, args.burst, args.repeat, args.late, args.garble, args.seed)
+    if args.report:
+        r = report(_resolve_inputs(args), args.source, damage)
+        Path(args.report).parent.mkdir(parents=True, exist_ok=True)
+        Path(args.report).write_text(json.dumps(r, indent=2) + "\n", newline="\n")
+        print(json.dumps(r["instruments"], indent=2))
+        return 0
+    if not args.out:
+        sys.exit("give --out DIR for the damaged feed, or --report FILE to replay it")
     for p in _resolve_inputs(args):
         r = disturb(p, args.out, damage)
         print(
@@ -340,7 +348,9 @@ def main(argv: list[str] | None = None) -> int:
 
     p = sub.add_parser("disturb", help="lose, repeat, delay and garble messages of a feed")
     _add_inputs(p)
-    p.add_argument("--out", required=True)
+    p.add_argument("--out", help="directory for the damaged feed")
+    p.add_argument("--report", help="replay the damaged feed and write this JSON report")
+    p.add_argument("--source", default="", help="where the data comes from, for the report")
     p.add_argument("--drop", type=float, default=0.0, help="share of messages lost")
     p.add_argument("--burst", type=int, default=1, help="messages lost together")
     p.add_argument("--repeat", type=float, default=0.0, help="share sent twice")
