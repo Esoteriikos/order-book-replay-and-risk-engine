@@ -40,6 +40,16 @@ Book Book::centred(int32_t mid_price, int32_t tick) {
   return Book(static_cast<int32_t>(base), tick);
 }
 
+void Book::clear() {
+  for (Side* s : {&bid_, &ask_}) {
+    for (int i = next_up(*s, 0); i >= 0; i = next_up(*s, i + 1)) {
+      s->size[i] = 0;
+      s->clear(i);
+    }
+    s->best = -1;
+  }
+}
+
 int32_t Book::size_at(int8_t side, int32_t price) const {
   int idx = index_of(price);
   return idx < 0 ? 0 : side_for(side).size[idx];

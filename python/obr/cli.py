@@ -106,8 +106,9 @@ def cmd_replay(args: argparse.Namespace) -> int:
         eng.append("--verify")
     if args.no_timing:
         eng.append("--no-timing")
-    if args.track_orders:
-        eng.append("--track-orders")
+    for flag in ("track_orders", "stream", "skip_bad_lines", "resync"):
+        if getattr(args, flag):
+            eng.append("--" + flag.replace("_", "-"))
     for p in paths:
         eng += ["--input", p]
     r = run_engine(eng)
@@ -216,6 +217,19 @@ def cmd_measure(args: argparse.Namespace) -> int:
     return 0
 
 
+def cmd_disturb(args: argparse.Namespace) -> int:
+    from obr.disturb import Damage, disturb
+
+    damage = Damage(args.drop, args.burst, args.repeat, args.late, args.garble, args.seed)
+    for p in _resolve_inputs(args):
+        r = disturb(p, args.out, damage)
+        print(
+            f"{r['path']}: {r['messages']} messages, {r['dropped']} dropped, "
+            f"{r['repeated']} repeated, {r['garbled']} garbled"
+        )
+    return 0
+
+
 def cmd_layouts(args: argparse.Namespace) -> int:
     from obr.layouts import compare, table
 
@@ -276,6 +290,9 @@ def main(argv: list[str] | None = None) -> int:
             p.add_argument("--threads", type=int, default=0)
             p.add_argument("--verify", action="store_true")
             p.add_argument("--track-orders", action="store_true", help="keep every order by id")
+            p.add_argument("--stream", action="store_true", help="read in bounded memory")
+            p.add_argument("--skip-bad-lines", action="store_true")
+            p.add_argument("--resync", action="store_true", help="reload the book after a gap")
         p.set_defaults(fn=fn)
 
     p = sub.add_parser("compare", help="compare checkpoints.csv of two runs")
@@ -308,6 +325,17 @@ def main(argv: list[str] | None = None) -> int:
     p.add_argument("--engine-runs", type=int, default=9)
     p.add_argument("--baseline-runs", type=int, default=3)
     p.set_defaults(fn=cmd_measure)
+
+    p = sub.add_parser("disturb", help="lose, repeat, delay and garble messages of a feed")
+    _add_inputs(p)
+    p.add_argument("--out", required=True)
+    p.add_argument("--drop", type=float, default=0.0, help="share of messages lost")
+    p.add_argument("--burst", type=int, default=1, help="messages lost together")
+    p.add_argument("--repeat", type=float, default=0.0, help="share sent twice")
+    p.add_argument("--late", type=int, default=0, help="arrive up to this many places late")
+    p.add_argument("--garble", type=float, default=0.0, help="share made unreadable")
+    p.add_argument("--seed", type=int, default=1)
+    p.set_defaults(fn=cmd_disturb)
 
     p = sub.add_parser("layouts", help="compare book layouts and order tables")
     _add_inputs(p)

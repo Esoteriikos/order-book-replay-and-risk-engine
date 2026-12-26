@@ -24,6 +24,7 @@ class OrderMap {
   bool insert(const Order& o);
   Order* find(uint64_t id);
   void erase(Order* o);
+  void clear();
 
   size_t size() const { return count_; }
   size_t capacity() const { return slots_.size(); }

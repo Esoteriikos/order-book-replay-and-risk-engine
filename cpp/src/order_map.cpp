@@ -1,5 +1,6 @@
 #include "obr/order_map.hpp"
 
+#include <algorithm>
 #include <bit>
 
 namespace obr {
@@ -46,6 +47,11 @@ void OrderMap::erase(Order* o) {
   }
   slots_[hole].size = 0;
   --count_;
+}
+
+void OrderMap::clear() {
+  std::fill(slots_.begin(), slots_.end(), Order{});
+  count_ = 0;
 }
 
 void OrderMap::grow() {

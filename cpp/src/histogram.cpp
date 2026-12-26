@@ -65,8 +65,8 @@ std::string Histogram::buckets_json() const {
     if (!counts_[i]) continue;
     if (!first) s += ",";
     first = false;
-    s += "[" + std::to_string(bucket_low(i)) + "," + std::to_string(bucket_high(i)) + "," +
-         std::to_string(counts_[i]) + "]";
+    s += "[" + std::to_string(bucket_low(i)) + "," + std::to_string(bucket_high(i)) + "," + std::to_string(counts_[i]) +
+         "]";
   }
   s += "]";
   return s;

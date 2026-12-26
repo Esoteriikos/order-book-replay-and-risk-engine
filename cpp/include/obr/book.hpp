@@ -30,6 +30,9 @@ class Book {
   // feed's visible depth. Size 0 removes the level.
   void set(int8_t side, int32_t price, int32_t size);
 
+  // Empty both sides, keeping the price window.
+  void clear();
+
   // Apply a feed message. Returns false if the message did not touch the
   // book (hidden execution, cross, halt, own fill, out of range).
   bool apply(const Message& m);
@@ -140,8 +143,13 @@ inline int Book::next_down(const Side& s, int from) {
 }
 
 inline void Book::add(Side& s, bool is_bid, int idx, int32_t q) {
-  int32_t before = s.size[idx];
-  s.size[idx] = before + q;
+  const int32_t before = s.size[idx];
+  int64_t after = static_cast<int64_t>(before) + q;
+  if (after > INT32_MAX) {
+    ++clamps_;
+    after = INT32_MAX;
+  }
+  s.size[idx] = static_cast<int32_t>(after);
   if (before == 0 && q > 0) {
     s.mark(idx);
     if (s.best < 0 || (is_bid ? idx > s.best : idx < s.best)) s.best = idx;

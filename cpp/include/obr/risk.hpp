@@ -8,19 +8,20 @@ namespace obr {
 
 // Binary log record, 64 bytes, little-endian. See docs/record.md.
 struct Record {
-  uint64_t seq;          // 0  message index within the instrument
-  int64_t ts_ns;         // 8  message timestamp, ns after midnight
-  int32_t bid;           // 16 best bid price (1e-4 $), 0 if none
-  int32_t ask;           // 20 best ask price, 0 if none
-  int32_t bid_sz;        // 24
-  int32_t ask_sz;        // 28
-  int64_t position;      // 32 shares, signed
-  double exposure;       // 40 position * mid, dollars
-  double var;            // 48 99% parametric VaR, dollars
-  uint32_t latency_ns;   // 56 engine time for this message
-  uint16_t instrument;   // 60
-  uint8_t type;          // 62 MsgType
-  uint8_t flags;         // 63 bit0 clamp, bit1 out of range, bit2 own fill, bit3 one-sided
+  uint64_t seq;         // 0  message index within the instrument
+  int64_t ts_ns;        // 8  message timestamp, ns after midnight
+  int32_t bid;          // 16 best bid price (1e-4 $), 0 if none
+  int32_t ask;          // 20 best ask price, 0 if none
+  int32_t bid_sz;       // 24
+  int32_t ask_sz;       // 28
+  int64_t position;     // 32 shares, signed
+  double exposure;      // 40 position * mid, dollars
+  double var;           // 48 99% parametric VaR, dollars
+  uint32_t latency_ns;  // 56 engine time for this message
+  uint16_t instrument;  // 60
+  uint8_t type;         // 62 MsgType
+  uint8_t flags;  // 63 bit0 clamp, bit1 out of range, bit2 own fill, bit3 one-sided, bit4 gap, bit5 book unreliable
+                  // since a gap
 };
 static_assert(sizeof(Record) == 64, "Record must stay 64 bytes");
 
@@ -29,11 +30,13 @@ enum RecordFlags : uint8_t {
   kFlagOutOfRange = 2,
   kFlagOwnFill = 4,
   kFlagOneSided = 8,
+  kFlagGap = 16,
+  kFlagStale = 32,
 };
 
 struct RiskConfig {
-  int window = 1000;   // messages in the rolling return window
-  double z = 2.326;    // 99% one-sided normal quantile
+  int window = 1000;  // messages in the rolling return window
+  double z = 2.326;   // 99% one-sided normal quantile
 };
 
 // Rolling parametric VaR state. Same arithmetic order as the Python baseline

@@ -40,12 +40,14 @@ struct Snapshot {
 struct PartitionResult {
   std::string name;
   uint16_t instrument = 0;
-  uint64_t messages = 0;    // feed + fills replayed
-  uint64_t feed = 0;
+  uint64_t messages = 0;  // feed + fills replayed
+  uint64_t feed = 0;      // feed messages read
   uint64_t fills = 0;
   uint64_t window_updates = 0;  // levels that entered or left the visible depth
-  double elapsed_s = 0.0;   // replay loop wall time, excluding parse and file flush
-  double flush_s = 0.0;     // time writing the binary log
+  FeedStats stats;
+  double read_s = 0.0;     // reading and parsing input, when streaming
+  double elapsed_s = 0.0;  // replay loop wall time, excluding reading and file flush
+  double flush_s = 0.0;    // time writing the binary log
   Histogram hist;
   std::vector<Checkpoint> checkpoints;
   std::vector<Snapshot> snapshots;
@@ -77,6 +79,12 @@ PartitionResult run_partition(const InstrumentInput& in, uint16_t instrument, co
 // results in input order, so the output does not depend on scheduling.
 std::vector<PartitionResult> run_all(const std::vector<InstrumentInput>& inputs, const ReplayConfig& cfg,
                                      double ns_per_tick);
+
+// Like run_all, but opens each file on its worker and reads it in batches of
+// `batch` events, so memory depends on the number of threads and not on the
+// number or length of the feeds.
+std::vector<PartitionResult> run_streaming(const std::vector<std::string>& paths, const FeedOptions& opt,
+                                           const ReplayConfig& cfg, double ns_per_tick, size_t batch = 1 << 15);
 
 std::string hash_hex(uint64_t h);
 

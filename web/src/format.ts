@@ -27,5 +27,7 @@ const TYPES: Record<number, string> = {
   6: "Cross",
   7: "Halt",
   8: "Own fill",
+  9: "Gap",
+  10: "Resync",
 };
 export const eventName = (t: number) => TYPES[t] ?? `Type ${t}`;

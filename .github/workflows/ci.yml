@@ -17,6 +17,14 @@ jobs:
       - name: The image runs
         run: docker run --rm obr --help
 
+  sanitizers:
+    runs-on: ubuntu-24.04
+    steps:
+      - uses: actions/checkout@v4
+      - run: sudo apt-get update && sudo apt-get install -y ninja-build
+      - run: cmake --preset default -DOBR_SANITIZE=ON && cmake --build --preset default
+      - run: ctest --preset default -j4
+
   python:
     runs-on: ubuntu-latest
     steps:

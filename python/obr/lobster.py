@@ -36,6 +36,7 @@ RECORD_DTYPE = np.dtype(
 assert RECORD_DTYPE.itemsize == 64
 
 FLAG_CLAMP, FLAG_OUT_OF_RANGE, FLAG_OWN_FILL, FLAG_ONE_SIDED = 1, 2, 4, 8
+FLAG_GAP, FLAG_STALE = 16, 32
 
 
 def sibling_path(message_path: str | Path, kind: str) -> Path:
@@ -53,6 +54,9 @@ def instrument_name(message_path: str | Path) -> str:
 
 
 def _read_csv(path: str | Path, columns: list[str]) -> pd.DataFrame:
+    with open(path) as f:
+        if f.readline().count(",") > len(columns) - 1:
+            raise ValueError(f"{path} has sequence numbers; only the engine puts those in order")
     # Time is read as text: pandas' default float parser can lose the last digit.
     df = pd.read_csv(path, header=None, names=columns, dtype={"time": str})
     if not df["time"].iloc[:1].str.match(r"\s*\d").all():  # header row
