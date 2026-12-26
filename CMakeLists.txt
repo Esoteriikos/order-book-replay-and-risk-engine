@@ -17,6 +17,7 @@ add_library(obr_core
   cpp/src/book.cpp
   cpp/src/feed.cpp
   cpp/src/lobster.cpp
+  cpp/src/memory.cpp
   cpp/src/order_map.cpp
   cpp/src/risk.cpp
   cpp/src/replay.cpp

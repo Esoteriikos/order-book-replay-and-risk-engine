@@ -24,13 +24,14 @@ from obr.build import ROOT, compiler, ensure_binary
 def peak_memory_mb() -> float:
     """Peak resident memory of this process."""
     if platform.system() == "Windows":
-        return _peak_windows(-1)
-    import resource
+        return _peak_windows()
+    for line in Path("/proc/self/status").read_text().splitlines():
+        if line.startswith("VmHWM:"):
+            return int(line.split()[1]) / 1024
+    return 0.0
 
-    return resource.getrusage(resource.RUSAGE_SELF).ru_maxrss / 1024
 
-
-def _peak_windows(handle: int) -> float:
+def _peak_windows() -> float:
     import ctypes
     from ctypes import wintypes
 
@@ -42,7 +43,7 @@ def _peak_windows(handle: int) -> float:
     c = Counters(cb=ctypes.sizeof(Counters))
     fn = ctypes.WinDLL("kernel32").K32GetProcessMemoryInfo
     fn.argtypes = [wintypes.HANDLE, ctypes.POINTER(Counters), wintypes.DWORD]
-    if not fn(handle, ctypes.byref(c), c.cb):
+    if not fn(-1, ctypes.byref(c), c.cb):
         raise ctypes.WinError()
     return c.peak / 2**20
 
@@ -53,20 +54,11 @@ def run_engine(paths: list[str], *extra: str) -> dict:
         for p in paths:
             cmd += ["--input", p]
         t0 = time.perf_counter()
-        proc = subprocess.Popen(cmd, stdout=subprocess.DEVNULL)
-        if platform.system() == "Windows":
-            code = proc.wait()
-            peak = _peak_windows(int(proc._handle))  # type: ignore[attr-defined]
-        else:
-            _, status, usage = os.wait4(proc.pid, 0)
-            code = proc.returncode = os.waitstatus_to_exitcode(status)
-            peak = usage.ru_maxrss / 1024
+        subprocess.run(cmd, check=True, stdout=subprocess.DEVNULL)
         total = time.perf_counter() - t0
-        if code:
-            raise RuntimeError(f"engine exited with {code}")
         summary = json.loads((Path(out) / "summary.json").read_text())
         hashes = (Path(out) / "checkpoints.csv").read_text()
-    return _row(summary, total, peak) | {"hashes": hashes}
+    return _row(summary, total) | {"hashes": hashes, "partitions": summary["partitions"]}
 
 
 def run_baseline(paths: list[str], *extra: str) -> dict:
@@ -77,10 +69,10 @@ def run_baseline(paths: list[str], *extra: str) -> dict:
         total = time.perf_counter() - t0
         summary = json.loads((Path(out) / "summary.json").read_text())
         hashes = (Path(out) / "checkpoints.csv").read_text()
-    return _row(summary, total, summary["peak_memory_mb"]) | {"hashes": hashes}
+    return _row(summary, total) | {"hashes": hashes}
 
 
-def _row(summary: dict, total_s: float, peak_mb: float) -> dict:
+def _row(summary: dict, total_s: float) -> dict:
     lat = summary.get("latency_ns")
     return {
         "messages": summary["messages"],
@@ -93,7 +85,7 @@ def _row(summary: dict, total_s: float, peak_mb: float) -> dict:
         "parse_s": round(summary["parse_s"], 4),
         "replay_s": round(summary["replay_wall_s"], 4),
         "process_s": round(total_s, 4),
-        "peak_memory_mb": round(peak_mb, 1),
+        "peak_memory_mb": round(summary["peak_memory_mb"], 1),
     }
 
 
@@ -132,6 +124,7 @@ def measure(paths: list[str], source: str, engine_runs: int = 9, baseline_runs: 
             if i < n:
                 run = fn(paths, *extra)
                 hashes.add(run.pop("hashes"))
+                run.pop("partitions", None)
                 if i >= 0:
                     runs[name].append(run)
     results = {name: pick_median(rs) for name, rs in runs.items()}

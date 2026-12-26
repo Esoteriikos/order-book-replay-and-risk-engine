@@ -230,6 +230,18 @@ def cmd_disturb(args: argparse.Namespace) -> int:
     return 0
 
 
+def cmd_load(args: argparse.Namespace) -> int:
+    from obr.load import load, table
+
+    report = load(args.lengths, args.widths, args.wide_length, args.threads)
+    out = Path(args.out)
+    out.parent.mkdir(parents=True, exist_ok=True)
+    out.write_text(json.dumps(report, indent=2) + "\n", newline="\n")
+    print(table(report))
+    print(f"wrote {out}")
+    return 0
+
+
 def cmd_layouts(args: argparse.Namespace) -> int:
     from obr.layouts import compare, table
 
@@ -336,6 +348,14 @@ def main(argv: list[str] | None = None) -> int:
     p.add_argument("--garble", type=float, default=0.0, help="share made unreadable")
     p.add_argument("--seed", type=int, default=1)
     p.set_defaults(fn=cmd_disturb)
+
+    p = sub.add_parser("load", help="replay long and wide feeds and record peak memory")
+    p.add_argument("--out", required=True, help="JSON report")
+    p.add_argument("--lengths", type=int, nargs="+", default=[1_000_000, 4_000_000, 16_000_000])
+    p.add_argument("--widths", type=int, nargs="+", default=[1, 8, 64])
+    p.add_argument("--wide-length", type=int, default=250_000, help="messages per instrument")
+    p.add_argument("--threads", type=int, default=4)
+    p.set_defaults(fn=cmd_load)
 
     p = sub.add_parser("layouts", help="compare book layouts and order tables")
     _add_inputs(p)

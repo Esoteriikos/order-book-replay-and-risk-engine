@@ -26,6 +26,22 @@ jobs:
           --source "$SOURCE; own fills are a seeded 2% sample of visible executions"
       - name: Book layouts and order tables
         run: uv run obr layouts --data data/lobster --out out/layouts.json --source "$SOURCE"
+      - name: Long and wide feeds
+        run: uv run obr load --out out/load.json
+      - name: Sixteen million messages in a container limited to 64 MB
+        run: |
+          docker build -q -t obr .
+          mkdir -p .tmp/long
+          uv run python - <<'PY'
+          from pathlib import Path
+          from obr.load import session, write_long_feed
+          d = Path(".tmp/long")
+          print(write_long_feed(d / "LONG_message_10.csv", session(d / "base", 1), 16_000_000))
+          PY
+          ls -l .tmp/long
+          docker run --rm --memory 64m --memory-swap 64m -v "$PWD/.tmp/long:/data" obr \
+            --stream --track-orders --input /data/LONG_message_10.csv --out /data/out | tee out/ceiling.txt
+          grep -o '"resting_orders": [0-9]*' .tmp/long/out/summary.json | tee -a out/ceiling.txt
       - uses: actions/upload-artifact@v4
         if: always()
         with:

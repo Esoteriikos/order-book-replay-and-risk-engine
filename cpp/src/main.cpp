@@ -11,6 +11,7 @@
 #include <thread>
 #include <vector>
 
+#include "obr/memory.hpp"
 #include "obr/replay.hpp"
 
 using namespace obr;
@@ -185,6 +186,7 @@ int main(int argc, char** argv) {
       js << "  \"parse_s\": " << fmt(parse_s, 6) << ",\n";
       js << "  \"replay_wall_s\": " << fmt(replay_wall_s, 6) << ",\n";
       js << "  \"messages_per_s\": " << fmt(msgs_per_s, 1) << ",\n";
+      js << "  \"peak_memory_mb\": " << fmt(peak_memory_mb(), 1) << ",\n";
       js << "  \"timer_overhead_ns\": " << overhead << ",\n";
       js << "  \"stream\": " << (stream ? "true" : "false") << ",\n";
       js << "  \"clamps\": " << clamps << ",\n";
