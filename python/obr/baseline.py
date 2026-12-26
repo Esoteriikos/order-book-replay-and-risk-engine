@@ -133,6 +133,14 @@ def run(
         replay_instrument(name, df, seed, first, updates, k, window, z, checkpoint_every, timing)
         for k, (name, df, seed, first, updates) in enumerate(loaded)
     ]
+    # The engine writes its log inside the replay time, so this does too.
+    logs: dict[str, str] = {}
+    if out_dir is not None:
+        Path(out_dir).mkdir(parents=True, exist_ok=True)
+        for r in results:
+            log = Path(out_dir) / f"{r['name']}.risk.bin"
+            r["records"].tofile(log)
+            logs[r["name"]] = str(log)
     replay_s = time.perf_counter() - t1
     total = sum(r["messages"] for r in results)
     summary: dict = {
@@ -160,7 +168,6 @@ def run(
         }
     if out_dir is not None:
         out = Path(out_dir)
-        out.mkdir(parents=True, exist_ok=True)
         with open(out / "checkpoints.csv", "w", newline="\n") as f:
             f.write("instrument,seq,hash\n")
             for r in results:
@@ -169,9 +176,7 @@ def run(
     for r in results:
         part = {k: v for k, v in r.items() if k not in ("records", "checkpoints")}
         if out_dir is not None:
-            log = Path(out_dir) / f"{r['name']}.risk.bin"
-            r["records"].tofile(log)
-            part["log"] = str(log)
+            part["log"] = logs[r["name"]]
         summary["partitions"].append(part)
     from obr.measure import peak_memory_mb
 
