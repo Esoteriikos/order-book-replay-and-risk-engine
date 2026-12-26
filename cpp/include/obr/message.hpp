@@ -7,24 +7,26 @@ namespace obr {
 // read from a separate fills file). Price is in units of 1e-4 dollars.
 enum MsgType : uint8_t {
   kAdd = 1,
-  kCancel = 2,        // partial cancel
-  kDelete = 3,        // full cancel
-  kExecute = 4,       // visible execution
-  kExecuteHidden = 5, // hidden execution: not in the book
+  kCancel = 2,         // partial cancel
+  kDelete = 3,         // full cancel
+  kExecute = 4,        // visible execution
+  kExecuteHidden = 5,  // hidden execution: not in the book
   kCross = 6,
   kHalt = 7,
   kOwnFill = 8,
+  kGap = 9,      // messages are missing here (made by the feed reader)
+  kResync = 10,  // as kGap, and the book is reloaded from a snapshot
 };
 
 struct Message {
-  int64_t ts_ns;       // nanoseconds after midnight
+  int64_t ts_ns;  // nanoseconds after midnight
   uint64_t order_id;
-  int32_t price;       // 1e-4 dollars
+  int32_t price;  // 1e-4 dollars
   int32_t size;
-  uint8_t type;        // MsgType
-  int8_t side;         // +1 buy, -1 sell, 0 if the feed gives only the order id
-  uint16_t window_n;   // window updates to apply right after this message
-  uint8_t pad_[4]{};
+  uint8_t type;       // MsgType
+  int8_t side;        // +1 buy, -1 sell, 0 if the feed gives only the order id
+  uint16_t window_n;  // window updates to apply right after this message
+  uint32_t row;       // sequence number in the feed
 };
 static_assert(sizeof(Message) == 32, "Message must stay 32 bytes");
 

@@ -1,9 +1,11 @@
 #include "obr/replay.hpp"
 
+#include <algorithm>
 #include <chrono>
 #include <cstdio>
 #include <exception>
 #include <filesystem>
+#include <memory>
 #include <stdexcept>
 #include <thread>
 
@@ -125,9 +127,6 @@ PartitionResult run_partition(const InstrumentInput& in, uint16_t instrument, co
   PartitionResult res;
   res.name = in.name;
   res.instrument = instrument;
-  res.feed = in.feed_count;
-  res.fills = in.fill_count;
-  res.window_updates = in.window.size();
 
   Book book = Book::centred(in.seed_mid, in.tick);
   for (const auto& s : in.seed) book.set(s.side, s.price, s.size);
@@ -139,8 +138,8 @@ PartitionResult run_partition(const InstrumentInput& in, uint16_t instrument, co
     track(orders, m0, res);
   }
 
-  std::vector<BookRow> rows;
-  if (cfg.verify && !in.orderbook_path.empty()) rows = load_orderbook(in.orderbook_path, cfg.top_n);
+  std::unique_ptr<RowReader> rows;
+  if (cfg.verify && !in.orderbook_path.empty()) rows = std::make_unique<RowReader>(in.orderbook_path, cfg.top_n);
 
   std::string log_path;
   if (!cfg.out_dir.empty()) {
@@ -152,78 +151,110 @@ PartitionResult run_partition(const InstrumentInput& in, uint16_t instrument, co
 
   std::vector<Level> tmp;
   const bool timing = cfg.timing;
-  const size_t n = in.messages.size();
-  uint64_t feed_row = in.first_seq;  // orderbook row for the next feed message
+  uint64_t seq = in.first_seq;
+  bool stale = false;
   uint64_t clamps_before = 0, oor_before = 0;
-  const WindowUpdate* window = in.window.data();
   size_t next_snap = 0;
   const auto& snaps = cfg.snapshot_at;
   while (next_snap < snaps.size() && snaps[next_snap] < in.first_seq) ++next_snap;
 
   auto t_start = std::chrono::steady_clock::now();
-  for (size_t i = 0; i < n; ++i) {
-    const Message& m = in.messages[i];
-    const uint64_t seq = in.first_seq + i;
-    const uint64_t t0 = timing ? ticks_begin() : 0;
+  const std::vector<Message>* messages = &in.messages;
+  const WindowUpdate* window = in.window.data();
+  res.window_updates = in.window.size();
+  Batch batch;
+  while (true) {
+    for (const Message& m : *messages) {
+      const uint64_t t0 = timing ? ticks_begin() : 0;
 
-    Record& r = log.buf.emplace_back();
-    r.seq = seq;
-    r.ts_ns = m.ts_ns;
-    r.instrument = instrument;
-    r.type = m.type;
-    if (m.type == kOwnFill) {
-      risk.on_fill(m.side, m.size);
-      r.flags |= kFlagOwnFill;
-    } else {
-      if (!res.tracked) {
-        book.apply(m);
+      Record& r = log.buf.emplace_back();
+      r.seq = seq;
+      r.ts_ns = m.ts_ns;
+      r.instrument = instrument;
+      r.type = m.type;
+      if (m.type == kOwnFill) {
+        risk.on_fill(m.side, m.size);
+        r.flags |= kFlagOwnFill;
+        ++res.fills;
       } else {
-        Message whole = m;
-        if (track(orders, whole, res)) book.apply(whole);
+        if (m.type >= kGap) {
+          r.flags |= kFlagGap;
+          stale = m.type == kGap;
+          if (!stale) {
+            book.clear();
+            orders.clear();
+          }
+        } else {
+          ++res.feed;
+        }
+        if (!res.tracked) {
+          if (m.side != 0)
+            book.apply(m);
+          else if (m.type <= kExecute)
+            ++res.unknown_ids;  // a damaged line: without ids to look up, it names nothing
+        } else {
+          Message whole = m;
+          if (track(orders, whole, res)) book.apply(whole);
+        }
+        for (uint16_t k = 0; k < m.window_n; ++k, ++window) book.set(window->side, window->price, window->size);
       }
-      for (uint16_t k = 0; k < m.window_n; ++k, ++window) book.set(window->side, window->price, window->size);
-    }
-    risk.update(book, r);
-    if (book.clamps() != clamps_before) {
-      clamps_before = book.clamps();
-      r.flags |= kFlagClamp;
-    }
-    if (book.out_of_range() != oor_before) {
-      oor_before = book.out_of_range();
-      r.flags |= kFlagOutOfRange;
-    }
-    if (timing) {
-      const uint64_t dt = ticks_end() - t0;
-      const uint64_t ns = static_cast<uint64_t>(static_cast<double>(dt) * ns_per_tick);
-      r.latency_ns = ns > 0xFFFFFFFFULL ? 0xFFFFFFFFU : static_cast<uint32_t>(ns);
-      res.hist.record(ns);
-    }
+      if (stale) r.flags |= kFlagStale;
+      risk.update(book, r);
+      if (book.clamps() != clamps_before) {
+        clamps_before = book.clamps();
+        r.flags |= kFlagClamp;
+      }
+      if (book.out_of_range() != oor_before) {
+        oor_before = book.out_of_range();
+        r.flags |= kFlagOutOfRange;
+      }
+      if (timing) {
+        const uint64_t dt = ticks_end() - t0;
+        const uint64_t ns = static_cast<uint64_t>(static_cast<double>(dt) * ns_per_tick);
+        r.latency_ns = ns > 0xFFFFFFFFULL ? 0xFFFFFFFFU : static_cast<uint32_t>(ns);
+        res.hist.record(ns);
+      }
 
-    // Everything below is outside the timed region.
-    if (log.buf.size() == log.buf.capacity()) log.flush();
-    if (cfg.checkpoint_every && (seq + 1) % cfg.checkpoint_every == 0)
-      res.checkpoints.push_back({seq, book.hash(risk.position(), seq)});
-    if (next_snap < snaps.size() && snaps[next_snap] == seq) {
-      Snapshot s{seq, m.ts_ns, book.hash(risk.position(), seq), risk.position(), {}, {}};
-      book.top(1, cfg.top_n, s.bids);
-      book.top(-1, cfg.top_n, s.asks);
-      res.snapshots.push_back(std::move(s));
-      ++next_snap;
-    }
-    if (!rows.empty() && m.type != kOwnFill) {
-      if (feed_row < rows.size()) {
-        ++res.verify_rows;
-        if (!row_matches(book, rows[feed_row], cfg.top_n, tmp)) ++res.verify_mismatches;
+      // Everything below is outside the timed region.
+      if (log.buf.size() == log.buf.capacity()) log.flush();
+      if (cfg.checkpoint_every && (seq + 1) % cfg.checkpoint_every == 0)
+        res.checkpoints.push_back({seq, book.hash(risk.position(), seq)});
+      if (next_snap < snaps.size() && snaps[next_snap] == seq) {
+        Snapshot s{seq, m.ts_ns, book.hash(risk.position(), seq), risk.position(), {}, {}};
+        book.top(1, cfg.top_n, s.bids);
+        book.top(-1, cfg.top_n, s.asks);
+        res.snapshots.push_back(std::move(s));
+        ++next_snap;
       }
-      ++feed_row;
+      if (rows && m.type != kOwnFill) {
+        if (const BookRow* row = rows->at(m.row)) {
+          ++res.verify_rows;
+          if (!row_matches(book, *row, cfg.top_n, tmp)) ++res.verify_mismatches;
+        }
+      }
+      ++seq;
     }
+    if (!in.source) break;
+    const auto t_read = std::chrono::steady_clock::now();
+    const bool more = in.source->next(batch, in.messages.size());
+    res.read_s += std::chrono::duration<double>(std::chrono::steady_clock::now() - t_read).count();
+    if (!more) break;
+    for (const Message& m : batch.messages)
+      if (in.source->strict() && !res.tracked && m.side == 0 && m.type <= kExecute)
+        throw std::runtime_error(in.name + ": this feed names orders by id only from row " + std::to_string(m.row) +
+                                 "; replay it with --track-orders");
+    messages = &batch.messages;
+    window = batch.window.data();
+    res.window_updates += batch.window.size();
   }
-  res.elapsed_s = std::chrono::duration<double>(std::chrono::steady_clock::now() - t_start).count() - log.flush_s;
+  res.elapsed_s =
+      std::chrono::duration<double>(std::chrono::steady_clock::now() - t_start).count() - log.flush_s - res.read_s;
   log.flush();
   res.flush_s = log.flush_s;
 
-  res.messages = n;
-  const uint64_t last = in.first_seq + n - (n ? 1 : 0);
+  res.stats = in.source ? in.source->stats() : in.feed;
+  res.messages = seq - in.first_seq;
+  const uint64_t last = seq - (res.messages ? 1 : 0);
   if (res.checkpoints.empty() || res.checkpoints.back().seq != last)
     res.checkpoints.push_back({last, book.hash(risk.position(), last)});
   res.clamps = book.clamps();
@@ -236,22 +267,20 @@ PartitionResult run_partition(const InstrumentInput& in, uint16_t instrument, co
   return res;
 }
 
-std::vector<PartitionResult> run_all(const std::vector<InstrumentInput>& inputs, const ReplayConfig& cfg,
-                                     double ns_per_tick) {
-  std::vector<PartitionResult> results(inputs.size());
-  unsigned hw = std::thread::hardware_concurrency();
-  unsigned want = cfg.threads > 0 ? static_cast<unsigned>(cfg.threads) : (hw ? hw : 1);
-  if (want > inputs.size()) want = static_cast<unsigned>(inputs.size());
-  if (want == 0) want = 1;
-
+namespace {
+// Calls job(i) for every i below n. Job i runs on worker i % want, so the
+// assignment does not depend on timing.
+template <class F>
+void on_workers(size_t n, int threads, F job) {
+  const unsigned hw = std::max(1U, std::thread::hardware_concurrency());
+  const size_t want = std::min<size_t>(threads > 0 ? static_cast<size_t>(threads) : hw, std::max<size_t>(n, 1));
   std::vector<std::thread> pool;
-  std::vector<std::exception_ptr> errors(inputs.size());
-  // Static round-robin assignment: instrument i runs on worker i % want.
-  for (unsigned w = 0; w < want; ++w) {
+  std::vector<std::exception_ptr> errors(n);
+  for (size_t w = 0; w < want; ++w) {
     pool.emplace_back([&, w] {
-      for (size_t i = w; i < inputs.size(); i += want) {
+      for (size_t i = w; i < n; i += want) {
         try {
-          results[i] = run_partition(inputs[i], static_cast<uint16_t>(i), cfg, ns_per_tick);
+          job(i);
         } catch (...) {
           errors[i] = std::current_exception();
         }
@@ -261,6 +290,27 @@ std::vector<PartitionResult> run_all(const std::vector<InstrumentInput>& inputs,
   for (auto& t : pool) t.join();
   for (auto& e : errors)
     if (e) std::rethrow_exception(e);
+}
+}  // namespace
+
+std::vector<PartitionResult> run_all(const std::vector<InstrumentInput>& inputs, const ReplayConfig& cfg,
+                                     double ns_per_tick) {
+  std::vector<PartitionResult> results(inputs.size());
+  on_workers(inputs.size(), cfg.threads,
+             [&](size_t i) { results[i] = run_partition(inputs[i], static_cast<uint16_t>(i), cfg, ns_per_tick); });
+  return results;
+}
+
+std::vector<PartitionResult> run_streaming(const std::vector<std::string>& paths, const FeedOptions& opt,
+                                           const ReplayConfig& cfg, double ns_per_tick, size_t batch) {
+  std::vector<PartitionResult> results(paths.size());
+  on_workers(paths.size(), cfg.threads, [&](size_t i) {
+    const auto t0 = std::chrono::steady_clock::now();
+    const InstrumentInput in = load_instrument(paths[i], opt, batch);
+    const double open_s = std::chrono::duration<double>(std::chrono::steady_clock::now() - t0).count();
+    results[i] = run_partition(in, static_cast<uint16_t>(i), cfg, ns_per_tick);
+    results[i].read_s += open_s;
+  });
   return results;
 }
 

@@ -172,10 +172,11 @@ TEST_CASE("the loader seeds from row 0, skips message 0 and merges fills after t
         "1000100,200,-9999999999,0,9999999999,0,-9999999999,0\n");
   // The first fill is earlier than message 0; the second ties with message 1.
   write(dir.path / (stem + "fills_2.csv"), "34200.0,10,1000000,1\n34200.2,30,1000000,-1\n");
-  auto in = load_instrument((dir.path / (stem + "message_2.csv")).string(), 100);
+  auto in = load_instrument((dir.path / (stem + "message_2.csv")).string(), FeedOptions{});
   CHECK(in.name == "ABC");
   CHECK(in.first_seq == 1);
   CHECK(in.seed.size() == 2);
+  CHECK(in.messages[1].row == 1);
   REQUIRE(in.messages.size() == 4);
   CHECK(in.messages[0].type == kOwnFill);
   CHECK(in.messages[1].type == kAdd);
@@ -200,7 +201,7 @@ TEST_CASE("window updates bring in and drop levels after their message") {
   write(dir.path / (stem + "message_1.csv"), "1.0,1,1,5,100,1\n2.0,3,1,5,100,1\n3.0,1,2,7,300,-1\n");
   write(dir.path / (stem + "orderbook_1.csv"), "400,9,100,5\n400,9,0,0\n300,7,0,0\n");
   write(dir.path / (stem + "window_1.csv"), "1,1,0,3\n2,-1,400,0\n");
-  auto in = load_instrument((dir.path / (stem + "message_1.csv")).string(), 100);
+  auto in = load_instrument((dir.path / (stem + "message_1.csv")).string(), FeedOptions{});
   REQUIRE(in.window.size() == 2);
   ReplayConfig cfg;
   cfg.timing = false;
@@ -213,7 +214,7 @@ TEST_CASE("window updates bring in and drop levels after their message") {
   CHECK(r.clamps == 0);
 
   write(dir.path / (stem + "window_1.csv"), "9,1,0,3\n");
-  CHECK_THROWS(load_instrument((dir.path / (stem + "message_1.csv")).string(), 100));
+  CHECK_THROWS(load_instrument((dir.path / (stem + "message_1.csv")).string(), FeedOptions{}));
 }
 
 TEST_CASE("id-only messages take price and side from the order they name") {
@@ -222,12 +223,12 @@ TEST_CASE("id-only messages take price and side from the order they name") {
   write(p,
         "1.0,1,7,100,999900,1\n"
         "2.0,1,8,50,999900,1\n"
-        "3.0,2,7,30,,\n"       // 7 keeps 70
-        "4.0,4,8,50,,\n"       // 8 is gone
-        "5.0,3,8,50,,\n"       // so this names an unknown order
+        "3.0,2,7,30,,\n"         // 7 keeps 70
+        "4.0,4,8,50,,\n"         // 8 is gone
+        "5.0,3,8,50,,\n"         // so this names an unknown order
         "6.0,1,7,10,999800,1\n"  // reuses a resting id
-        "7.0,3,7,0,,\n");      // a delete takes whatever is left
-  auto in = load_instrument(p, 100);
+        "7.0,3,7,0,,\n");        // a delete takes whatever is left
+  auto in = load_instrument(p, FeedOptions{});
   CHECK(in.id_only);
   ReplayConfig cfg;
   cfg.timing = false;

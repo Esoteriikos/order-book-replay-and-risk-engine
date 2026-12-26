@@ -10,10 +10,12 @@ if(NOT CMAKE_BUILD_TYPE)
 endif()
 
 option(OBR_BUILD_TESTS "Build the Catch2 tests" ON)
+option(OBR_SANITIZE "Build with the address and undefined-behaviour sanitizers" OFF)
 option(OBR_NATIVE "Compile for the host CPU (-march=native)" OFF)
 
 add_library(obr_core
   cpp/src/book.cpp
+  cpp/src/feed.cpp
   cpp/src/lobster.cpp
   cpp/src/order_map.cpp
   cpp/src/risk.cpp
@@ -30,6 +32,10 @@ else()
   if(OBR_NATIVE)
     target_compile_options(obr_core PUBLIC -march=native)
   endif()
+endif()
+if(OBR_SANITIZE)
+  target_compile_options(obr_core PUBLIC -fsanitize=address,undefined -fno-sanitize-recover=all -g)
+  target_link_options(obr_core PUBLIC -fsanitize=address,undefined)
 endif()
 find_package(Threads REQUIRED)
 target_link_libraries(obr_core PUBLIC Threads::Threads)
@@ -50,6 +56,7 @@ if(OBR_BUILD_TESTS)
   FetchContent_MakeAvailable(Catch2)
   add_executable(obr-tests
     cpp/tests/test_book.cpp
+    cpp/tests/test_feed.cpp
     cpp/tests/test_histogram.cpp
     cpp/tests/test_layouts.cpp
     cpp/tests/test_order_map.cpp

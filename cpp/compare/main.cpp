@@ -159,12 +159,18 @@ int main(int argc, char** argv) {
       }
       return argv[i];
     };
-    if (a == "--input") paths.push_back(next());
-    else if (a == "--what") what = next();
-    else if (a == "--only") only = next();
-    else if (a == "--repeats") repeats = std::stoi(next());
-    else if (a == "--thin") thin = std::stoi(next());
-    else if (a == "--no-timing") per_message = false;
+    if (a == "--input")
+      paths.push_back(next());
+    else if (a == "--what")
+      what = next();
+    else if (a == "--only")
+      only = next();
+    else if (a == "--repeats")
+      repeats = std::stoi(next());
+    else if (a == "--thin")
+      thin = std::stoi(next());
+    else if (a == "--no-timing")
+      per_message = false;
     else {
       std::cerr << "usage: obr-layouts (--input FILE ... | --thin N) [--what book|orders]\n"
                    "                   [--only NAME] [--repeats R] [--no-timing]\n"
@@ -176,7 +182,7 @@ int main(int argc, char** argv) {
   try {
     std::vector<InstrumentInput> ins;
     if (thin > 0) ins.push_back(thin_book(thin));
-    for (const auto& p : paths) ins.push_back(load_instrument(p, 100));
+    for (const auto& p : paths) ins.push_back(load_instrument(p, FeedOptions{}));
     uint64_t messages = 0;
     for (const auto& in : ins) {
       messages += in.messages.size();

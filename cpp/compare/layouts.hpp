@@ -24,8 +24,8 @@ class FlatTwoLevel {
   void set(int8_t side, int32_t px, int32_t q) { b_.set(side, px, q); }
   void apply(const Message& m) { b_.apply(m); }
   Touch touch() const {
-    return {b_.has_bid() ? b_.best_bid() : 0, b_.has_bid() ? b_.best_bid_size() : 0,
-            b_.has_ask() ? b_.best_ask() : 0, b_.has_ask() ? b_.best_ask_size() : 0};
+    return {b_.has_bid() ? b_.best_bid() : 0, b_.has_bid() ? b_.best_bid_size() : 0, b_.has_ask() ? b_.best_ask() : 0,
+            b_.has_ask() ? b_.best_ask_size() : 0};
   }
   int32_t size_at(int8_t side, int32_t px) const { return b_.size_at(side, px); }
   size_t bytes() const { return 2 * (Book::kLevels * 4 + Book::kLevels / 8 + Book::kLevels / 512); }
@@ -73,15 +73,15 @@ template <class SideT>
 class Flat {
  public:
   explicit Flat(int32_t mid) : base_(std::max(0, mid - Book::kLevels / 2 * 100) / 100 * 100) {}
-  void set(int8_t side, int32_t px, int32_t q) { change(side, px, [q](int32_t) { return q; }); }
+  void set(int8_t side, int32_t px, int32_t q) {
+    change(side, px, [q](int32_t) { return q; });
+  }
   void apply(const Message& m) {
     if (m.type < kAdd || m.type > kExecute) return;
     const int32_t d = m.type == kAdd ? m.size : -m.size;
     change(m.side, m.price, [d](int32_t have) { return std::max(0, have + d); });
   }
-  Touch touch() const {
-    return {price(best_[0]), at(0, best_[0]), price(best_[1]), at(1, best_[1])};
-  }
+  Touch touch() const { return {price(best_[0]), at(0, best_[0]), price(best_[1]), at(1, best_[1])}; }
   int32_t size_at(int8_t side, int32_t px) const { return at(side > 0 ? 0 : 1, index(px)); }
   size_t bytes() const { return 2 * SideT::bytes(); }
 
@@ -121,7 +121,10 @@ class TreeMap {
   explicit TreeMap(int32_t) {}
   void set(int8_t side, int32_t px, int32_t q) {
     auto& m = side > 0 ? bids_ : asks_;
-    if (q > 0) m[px] = q; else m.erase(px);
+    if (q > 0)
+      m[px] = q;
+    else
+      m.erase(px);
   }
   void apply(const Message& m) {
     if (m.type < kAdd || m.type > kExecute) return;
@@ -199,7 +202,10 @@ class FlatOrders {
     Order* o = map_.find(id);
     if (!o) return 0;
     const int32_t px = o->price;
-    if (all || q >= o->size) map_.erase(o); else o->size -= q;
+    if (all || q >= o->size)
+      map_.erase(o);
+    else
+      o->size -= q;
     return px;
   }
   size_t size() const { return map_.size(); }
@@ -216,7 +222,10 @@ class StdOrders {
     auto it = map_.find(id);
     if (it == map_.end()) return 0;
     const int32_t px = it->second.price;
-    if (all || q >= it->second.size) map_.erase(it); else it->second.size -= q;
+    if (all || q >= it->second.size)
+      map_.erase(it);
+    else
+      it->second.size -= q;
     return px;
   }
   size_t size() const { return map_.size(); }
