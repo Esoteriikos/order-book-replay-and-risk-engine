@@ -1,0 +1,33 @@
+name: measure
+# Runs the measurements on a GitHub runner and uploads the JSON reports.
+# Start it from the Actions tab or with `gh workflow run measure.yml`.
+on:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  measure:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 60
+    env:
+      SOURCE: LOBSTER level-10 samples, AMZN and GOOG, 2012-06-21
+    steps:
+      - uses: actions/checkout@v4
+      - uses: astral-sh/setup-uv@v6
+      - run: sudo apt-get update && sudo apt-get install -y ninja-build valgrind
+      - run: uv sync --locked && uv run obr build
+      - run: uv run obr fetch AMZN GOOG && uv run obr fills --data data/lobster
+      - run: uv run obr replay --data data/lobster --out results/raw/check --verify
+      - name: Engine against the baseline
+        run: >
+          uv run obr measure --data data/lobster --out out/lobster-linux.json
+          --source "$SOURCE; own fills are a seeded 2% sample of visible executions"
+      - name: Book layouts and order tables
+        run: uv run obr layouts --data data/lobster --out out/layouts.json --source "$SOURCE"
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: results
+          path: out
