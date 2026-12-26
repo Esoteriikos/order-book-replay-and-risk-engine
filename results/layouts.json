@@ -1,0 +1,205 @@
+{
+  "workloads": {
+    "book": {
+      "source": "LOBSTER level-10 samples, AMZN and GOOG, 2012-06-21",
+      "what": "book",
+      "messages": 418029,
+      "repeats": 21,
+      "timer_overhead_ns": 20,
+      "layouts": [
+        {
+          "name": "flat, two-level bitmap",
+          "ns_per_message": 13.4,
+          "range": [
+            13.35,
+            13.55
+          ],
+          "p50_ns": 41,
+          "p99_ns": 61,
+          "bytes": 1081856,
+          "instructions_per_message": 113.657,
+          "d1_misses_per_message": 0.673,
+          "ll_misses_per_message": 0.628
+        },
+        {
+          "name": "flat, one-level bitmap",
+          "ns_per_message": 12.53,
+          "range": [
+            12.49,
+            12.65
+          ],
+          "p50_ns": 41,
+          "p99_ns": 61,
+          "bytes": 1081344,
+          "instructions_per_message": 138.323,
+          "d1_misses_per_message": 0.672,
+          "ll_misses_per_message": 0.628
+        },
+        {
+          "name": "flat, scan",
+          "ns_per_message": 10.64,
+          "range": [
+            10.59,
+            10.8
+          ],
+          "p50_ns": 41,
+          "p99_ns": 61,
+          "bytes": 1048576,
+          "instructions_per_message": 103.717,
+          "d1_misses_per_message": 0.67,
+          "ll_misses_per_message": 0.627
+        },
+        {
+          "name": "sorted vector",
+          "ns_per_message": 26.46,
+          "range": [
+            26.3,
+            29.44
+          ],
+          "p50_ns": 51,
+          "p99_ns": 91,
+          "bytes": 256,
+          "instructions_per_message": 195.736,
+          "d1_misses_per_message": 0.588,
+          "ll_misses_per_message": 0.588
+        },
+        {
+          "name": "std::map",
+          "ns_per_message": 42.9,
+          "range": [
+            42.65,
+            43.38
+          ],
+          "p50_ns": 61,
+          "p99_ns": 135,
+          "bytes": 960,
+          "instructions_per_message": 287.577,
+          "d1_misses_per_message": 0.588,
+          "ll_misses_per_message": 0.588
+        }
+      ]
+    },
+    "book, thin": {
+      "source": "Generated in obr-layouts: 50,000 messages, zero to four levels a side, up to 20,000 ticks apart",
+      "what": "book",
+      "messages": 50000,
+      "repeats": 21,
+      "timer_overhead_ns": 20,
+      "layouts": [
+        {
+          "name": "flat, two-level bitmap",
+          "ns_per_message": 15.03,
+          "range": [
+            14.83,
+            16.58
+          ],
+          "p50_ns": 41,
+          "p99_ns": 71,
+          "bytes": 1081856,
+          "instructions_per_message": 135.094,
+          "d1_misses_per_message": 1.337,
+          "ll_misses_per_message": 0.001
+        },
+        {
+          "name": "flat, one-level bitmap",
+          "ns_per_message": 75.03,
+          "range": [
+            74.69,
+            78.34
+          ],
+          "p50_ns": 51,
+          "p99_ns": 607,
+          "bytes": 1081344,
+          "instructions_per_message": 1195.392,
+          "d1_misses_per_message": 1.335,
+          "ll_misses_per_message": 0.0
+        },
+        {
+          "name": "flat, scan",
+          "ns_per_message": 2108.39,
+          "range": [
+            2095.77,
+            2117.4
+          ],
+          "p50_ns": 51,
+          "p99_ns": 34815,
+          "bytes": 1048576,
+          "instructions_per_message": 45792.754,
+          "d1_misses_per_message": 475.344,
+          "ll_misses_per_message": 0.0
+        },
+        {
+          "name": "sorted vector",
+          "ns_per_message": 19.28,
+          "range": [
+            19.0,
+            19.53
+          ],
+          "p50_ns": 51,
+          "p99_ns": 71,
+          "bytes": 64,
+          "instructions_per_message": 98.666,
+          "d1_misses_per_message": 0.503,
+          "ll_misses_per_message": 0.0
+        },
+        {
+          "name": "std::map",
+          "ns_per_message": 30.43,
+          "range": [
+            30.27,
+            31.3
+          ],
+          "p50_ns": 61,
+          "p99_ns": 83,
+          "bytes": 192,
+          "instructions_per_message": 239.054,
+          "d1_misses_per_message": 0.503,
+          "ll_misses_per_message": 0.0
+        }
+      ]
+    },
+    "orders": {
+      "source": "LOBSTER level-10 samples, AMZN and GOOG, 2012-06-21",
+      "what": "orders",
+      "messages": 418029,
+      "repeats": 21,
+      "timer_overhead_ns": 20,
+      "layouts": [
+        {
+          "name": "flat table",
+          "ns_per_message": 8.71,
+          "range": [
+            8.15,
+            12.15
+          ],
+          "p50_ns": 41,
+          "p99_ns": 167,
+          "instructions_per_message": 61.266,
+          "d1_misses_per_message": 1.5,
+          "ll_misses_per_message": 0.52
+        },
+        {
+          "name": "std::unordered_map",
+          "ns_per_message": 16.6,
+          "range": [
+            16.54,
+            16.73
+          ],
+          "p50_ns": 51,
+          "p99_ns": 103,
+          "instructions_per_message": 174.629,
+          "d1_misses_per_message": 1.178,
+          "ll_misses_per_message": 0.509
+        }
+      ]
+    }
+  },
+  "system": {
+    "platform": "Linux-7.0.0-1020-azure-x86_64-with-glibc2.39",
+    "python": "3.12.3",
+    "compiler": "GNU 13.3.0",
+    "cpu": "AMD EPYC 9V74 80-Core Processor",
+    "load_average_after": 1.45556640625,
+    "commit": "deb8736"
+  }
+}
