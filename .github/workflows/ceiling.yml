@@ -1,0 +1,23 @@
+name: memory-ceiling
+# Replays sixteen million messages under hard memory limits.
+on:
+  workflow_dispatch:
+  pull_request:
+    paths: [scripts/ceiling.sh, .github/workflows/ceiling.yml, cpp/src/**, Dockerfile]
+
+permissions:
+  contents: read
+
+jobs:
+  ceiling:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@v4
+      - uses: astral-sh/setup-uv@v6
+      - run: mkdir -p .tmp out && scripts/ceiling.sh 16000000 out/ceiling.json 32 64
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: ceiling
+          path: out

@@ -11,6 +11,10 @@
 
 #include "obr/ticks.hpp"
 
+#if defined(__linux__)
+#include <fcntl.h>
+#endif
+
 namespace obr {
 
 namespace {
@@ -19,25 +23,49 @@ struct LogWriter {
   std::FILE* f = nullptr;
   std::vector<Record> buf;
   double flush_s = 0.0;
-  explicit LogWriter(const std::string& path) {
+  bool bounded;
+  int64_t written = 0;
+
+  // bounded: keep at most two buffers' worth of the file waiting for the disk.
+  // Unwritten pages count against a container's memory limit, and the engine
+  // produces records faster than most disks take them.
+  LogWriter(const std::string& path, bool bounded_) : bounded(bounded_) {
     if (!path.empty()) {
       f = std::fopen(path.c_str(), "wb");
       if (!f) throw std::runtime_error("cannot write " + path);
+      std::setvbuf(f, nullptr, _IONBF, 0);
     }
     buf.resize(1 << 16);  // touch the pages now, not inside the timed loop
     buf.clear();
   }
+  LogWriter(const LogWriter&) = delete;
+  LogWriter& operator=(const LogWriter&) = delete;
   ~LogWriter() {
-    flush();
     if (f) std::fclose(f);
   }
   void flush() {
     if (f && !buf.empty()) {
       auto t0 = std::chrono::steady_clock::now();
-      std::fwrite(buf.data(), sizeof(Record), buf.size(), f);
+      if (std::fwrite(buf.data(), sizeof(Record), buf.size(), f) != buf.size())
+        throw std::runtime_error("cannot write the risk log; is the disk full?");
+      const int64_t bytes = static_cast<int64_t>(buf.size() * sizeof(Record));
+      if (bounded) release(bytes);
+      written += bytes;
       flush_s += std::chrono::duration<double>(std::chrono::steady_clock::now() - t0).count();
     }
     buf.clear();
+  }
+  // Start writing the newest chunk, wait for everything before it, and let the
+  // system drop those pages.
+  void release([[maybe_unused]] int64_t bytes) {
+#if defined(__linux__)
+    const int fd = fileno(f);
+    sync_file_range(fd, written, bytes, SYNC_FILE_RANGE_WRITE);
+    if (written > 0) {
+      sync_file_range(fd, 0, written, SYNC_FILE_RANGE_WAIT_BEFORE | SYNC_FILE_RANGE_WRITE | SYNC_FILE_RANGE_WAIT_AFTER);
+      posix_fadvise(fd, 0, written, POSIX_FADV_DONTNEED);
+    }
+#endif
   }
 };
 
@@ -146,7 +174,7 @@ PartitionResult run_partition(const InstrumentInput& in, uint16_t instrument, co
     std::filesystem::create_directories(cfg.out_dir);
     log_path = (std::filesystem::path(cfg.out_dir) / (in.name + ".risk.bin")).string();
   }
-  LogWriter log(log_path);
+  LogWriter log(log_path, in.source != nullptr);
   res.log_path = log_path;
 
   std::vector<Level> tmp;
