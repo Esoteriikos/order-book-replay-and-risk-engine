@@ -34,6 +34,7 @@ def cmd_synth(args: argparse.Namespace) -> int:
         seed=args.seed,
         levels=args.levels,
         fills=args.fills,
+        id_only=args.id_only,
     )
     res = generate(cfg, args.out)
     for r in res:
@@ -105,6 +106,8 @@ def cmd_replay(args: argparse.Namespace) -> int:
         eng.append("--verify")
     if args.no_timing:
         eng.append("--no-timing")
+    if args.track_orders:
+        eng.append("--track-orders")
     for p in paths:
         eng += ["--input", p]
     r = run_engine(eng)
@@ -224,6 +227,7 @@ def main(argv: list[str] | None = None) -> int:
     p.add_argument("--seed", type=int, default=1)
     p.add_argument("--levels", type=int, default=10)
     p.add_argument("--fills", type=int, default=200)
+    p.add_argument("--id-only", action="store_true", help="cancels name only the order")
     p.set_defaults(fn=cmd_synth)
 
     p = sub.add_parser("fetch", help="download LOBSTER's public sample files")
@@ -259,6 +263,7 @@ def main(argv: list[str] | None = None) -> int:
         if name == "replay":
             p.add_argument("--threads", type=int, default=0)
             p.add_argument("--verify", action="store_true")
+            p.add_argument("--track-orders", action="store_true", help="keep every order by id")
         p.set_defaults(fn=fn)
 
     p = sub.add_parser("compare", help="compare checkpoints.csv of two runs")
