@@ -97,7 +97,7 @@ async def serve(
     message_paths: list[str],
     log_dir: str | Path,
     host: str = "127.0.0.1",
-    port: int = 8765,
+    port: int = 8791,
     rate: float = 50.0,
     levels: int = 10,
     loop_forever: bool = True,
@@ -107,7 +107,6 @@ async def serve(
 
     pairs = [load_pair(p, log_dir) for p in message_paths]
     total = sum(len(p["records"]) for p in pairs)
-    print(f"serving {len(pairs)} instruments, {total} records on ws://{host}:{port} at {rate}/s")
 
     async def handler(ws):
         while True:
@@ -129,5 +128,13 @@ async def serve(
             if not loop_forever:
                 break
 
-    async with websockets.serve(handler, host, port):
+    try:
+        server = await websockets.serve(handler, host, port)
+    except OSError as e:
+        raise SystemExit(f"cannot listen on {host}:{port} ({e}); choose another --port") from None
+    async with server:
+        print(
+            f"serving {len(pairs)} instruments, {total} records on ws://{host}:{port} at {rate}/s",
+            flush=True,
+        )
         await asyncio.Future()

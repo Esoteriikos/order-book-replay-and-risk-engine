@@ -292,7 +292,7 @@ def main(argv: list[str] | None = None) -> int:
     _add_inputs(p)
     p.add_argument("--log", required=True, help="directory with <name>.risk.bin")
     p.add_argument("--host", default="127.0.0.1")
-    p.add_argument("--port", type=int, default=8765)
+    p.add_argument("--port", type=int, default=8791)
     p.add_argument("--rate", type=float, default=50.0, help="updates per second (0 = unpaced)")
     p.add_argument("--levels", type=int, default=10)
     p.set_defaults(fn=cmd_stream)
