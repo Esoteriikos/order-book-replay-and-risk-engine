@@ -16,9 +16,8 @@ jobs:
       - uses: actions/checkout@v4
       - uses: astral-sh/setup-uv@v6
       - run: mkdir -p .tmp out && scripts/ceiling.sh 16000000 out/ceiling.json 32 64
-      - run: cat out/ceiling.json
-      - run: sudo dmesg | grep -iE "oom|killed" | tail -20 || true
       - uses: actions/upload-artifact@v4
+        if: always()
         with:
           name: ceiling
           path: out
