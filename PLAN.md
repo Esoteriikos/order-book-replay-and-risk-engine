@@ -129,8 +129,8 @@ C++ engine stays dependency-free.
 
 Vite + React page subscribing to the stream. Shows a 10-level depth ladder,
 position, exposure, VaR, spread, imbalance, and two latencies: the engine's
-per-message latency from the record and the wall time between the record's
-timestamp and the browser receiving it.
+per-message latency from the record and the wall time from the server sending
+an update to the browser receiving it.
 
 ### Toolchain
 
