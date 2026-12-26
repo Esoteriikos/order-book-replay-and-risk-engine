@@ -6,6 +6,11 @@ From the roadmap in `Github_Updates/github-roadmap.md`. Standards in `Github_Upd
 
 **Resume names:** Desk Risk Workbench, Market Data Research Engine
 
+## Status
+
+Level 1 in progress. Engine and C++ tests done; Python package, stream, view
+and README results to follow.
+
 ## The question
 
 How fast can a limit order book be rebuilt from a public message feed, with
@@ -37,29 +42,36 @@ Two things are hard, and they pull against each other.
 
 ### Data
 
-- Public feed: LOBSTER sample files (lobsterdata.com, free samples for
-  AMZN, AAPL, GOOG, INTC and MSFT on 2012-06-21). Their terms allow free use
-  for research but not redistribution, so the files are not committed. A
-  script downloads them into `data/` (gitignored); the licence and source are
-  recorded in `data/README.md`.
+- Public feed: LOBSTER level-10 sample files (AAPL, AMZN, GOOG, INTC, MSFT on
+  2012-06-21) from https://php.lobsterdata.com/info/DataSamples.php, built by
+  LOBSTER from NASDAQ's historical TotalView-ITCH sample. The site publishes
+  no licence for the samples, so they are never committed: `obr fetch`
+  downloads them into `data/` (gitignored).
 - Message schema (LOBSTER): `time, type, order_id, size, price, direction`.
   Time is seconds after midnight; price is in units of $0.0001 (the tick for
   these stocks is $0.01, so 100 units); direction 1 is buy, -1 sell; types
   1 add, 2 partial cancel, 3 delete, 4 visible execution, 5 hidden execution,
   6 cross, 7 halt.
 - A LOBSTER orderbook file gives the top 10 levels after each message. Row 0
-  seeds the book (orders resting from before the file starts); replay begins
-  at message 1. Levels deeper than 10 are unknown at start, so a cancel on a
-  level the book does not hold would drive size negative: the engine clamps
-  to zero and counts it. The count is reported.
+  is the book after message 0 and seeds the replay, so sequence numbers start
+  at 1.
+- A level-10 message file only carries events inside the ten visible levels.
+  When a level empties, the eleventh appears without a message; when a level
+  is inserted, the tenth drops out and goes stale. Replaying messages alone
+  gets the touch wrong after about 95% of GOOG messages. `obr prepare` reads
+  the orderbook file once and writes the levels that cross the edge of the
+  window to `*_window_*.csv`; the engine applies them right after the message
+  that caused them. A difference anywhere but the edge is counted and never
+  patched, so comparing all ten levels still tests the replay.
 - Own fills, which drive position, are not part of LOBSTER. A separate
   `*_fills_*.csv` with `time, size, price, direction` is merged by timestamp
   (fills after feed messages at an equal time). The synthetic generator writes
-  one; for real LOBSTER data the user supplies one or position stays zero.
+  one; for LOBSTER data `obr fills` marks a seeded sample of the visible
+  executions as ours.
 - Synthetic generator (`obr synth`): seeded random walk of the mid, orders
   near the mid, cancels only of resting size, executions at the touch. Writes
   the same three files as LOBSTER (message, orderbook, fills) so every tool
-  reads both without a flag. Everything measured on synthetic data says so.
+  reads both without a flag. Every result names its data source.
 
 ### Book
 
@@ -67,8 +79,10 @@ Two things are hard, and they pull against each other.
   sizes indexed by `(price - base) / tick`. The window is 2^17 ticks
   (512 KiB per side) centred on the seed mid, so the hot levels sit in a few
   contiguous cache lines. A message outside the window is counted and dropped.
-- A bitmap (one bit per level) finds the next non-empty level with `ctz`
-  after the touch empties, instead of scanning sizes.
+- A two-level bitmap (one bit per level, one summary bit per 64 levels) finds
+  the next non-empty level after the touch empties, instead of scanning sizes.
+  With one level only, a side running empty scanned all 2,048 words and took
+  about 2 us, which set the p99 on feeds where that happens.
 - Add: size += q. Cancel, delete, visible execution: size -= q, clamped at 0.
   Hidden executions, crosses and halts do not touch the book.
 - No order-id map. LOBSTER cancels carry price and side, so a level book is
@@ -86,9 +100,11 @@ Two things are hard, and they pull against each other.
   (`std::thread`, up to hardware concurrency). Inside a partition the order is
   the file order, which is already time-sorted. Partition outputs are merged
   by instrument id at the end, so the result does not depend on scheduling.
-- Per-message latency is book apply + risk update + log record append,
-  measured with `rdtsc` (calibrated against `steady_clock` at start) because
-  `steady_clock` on Windows ticks at 100 ns. The histogram is HDR-style:
+- Per-message latency is book apply + window updates + risk update + log
+  record write, measured with fenced `rdtsc`/`rdtscp` (calibrated against
+  `steady_clock` at start) because `steady_clock` on Windows ticks at 100 ns.
+  Readings include the cost of the timer itself, reported as
+  `timer_overhead_ns`. The histogram is HDR-style:
   power-of-two buckets with 16 linear sub-buckets, so p50/p99/p99.9/max are
   read from the histogram, not from a sorted vector.
 - `--no-timing` runs the same loop without `rdtsc` to report throughput
@@ -155,3 +171,9 @@ Level 4 (proven): corrupt and out-of-order feeds, memory ceilings, a write-up.
   to avoid a socket layer in the engine at level 1.
 - 2026-12-25: `rdtsc` for per-message timing because Windows `steady_clock`
   is 100 ns.
+- 2026-12-26: levels crossing the edge of the visible depth come from the
+  orderbook file through a preparation step. The first design clamped negative
+  sizes and counted them; on LOBSTER data that left the book wrong for most of
+  the day.
+- 2026-12-26: compiled with `-ffp-contract=off`, so fused multiply-add cannot
+  change risk values between machines or against the Python reference.
