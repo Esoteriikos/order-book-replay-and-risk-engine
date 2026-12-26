@@ -66,7 +66,7 @@ def run_engine(paths: list[str], *extra: str) -> dict:
             raise RuntimeError(f"engine exited with {code}")
         summary = json.loads((Path(out) / "summary.json").read_text())
         hashes = (Path(out) / "checkpoints.csv").read_text()
-    return _row(summary, total, peak) | {"hashes": hashes}
+    return _row(summary, total, peak) | {"hashes": hashes, "partitions": summary["partitions"]}
 
 
 def run_baseline(paths: list[str], *extra: str) -> dict:
@@ -132,6 +132,7 @@ def measure(paths: list[str], source: str, engine_runs: int = 9, baseline_runs: 
             if i < n:
                 run = fn(paths, *extra)
                 hashes.add(run.pop("hashes"))
+                run.pop("partitions", None)
                 if i >= 0:
                     runs[name].append(run)
     results = {name: pick_median(rs) for name, rs in runs.items()}
