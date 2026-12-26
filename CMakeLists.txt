@@ -15,6 +15,7 @@ option(OBR_NATIVE "Compile for the host CPU (-march=native)" OFF)
 add_library(obr_core
   cpp/src/book.cpp
   cpp/src/lobster.cpp
+  cpp/src/order_map.cpp
   cpp/src/risk.cpp
   cpp/src/replay.cpp
   cpp/src/histogram.cpp)
@@ -46,6 +47,7 @@ if(OBR_BUILD_TESTS)
   add_executable(obr-tests
     cpp/tests/test_book.cpp
     cpp/tests/test_histogram.cpp
+    cpp/tests/test_order_map.cpp
     cpp/tests/test_replay.cpp)
   target_link_libraries(obr-tests PRIVATE obr_core Catch2::Catch2WithMain)
   list(APPEND CMAKE_MODULE_PATH ${catch2_SOURCE_DIR}/extras)

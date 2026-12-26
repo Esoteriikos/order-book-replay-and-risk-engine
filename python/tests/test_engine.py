@@ -12,6 +12,7 @@ import pytest
 from obr.baseline import run
 from obr.cli import read_checkpoints
 from obr.lobster import RECORD_DTYPE, read_records
+from obr.synth import SynthConfig, generate
 
 FIELDS = [n for n in RECORD_DTYPE.names if n != "latency_ns"]
 
@@ -83,3 +84,35 @@ def test_engine_reports_bad_input(engine: Path, tmp_path: Path) -> None:
     r = subprocess.run([str(engine), "--input", str(bad)], capture_output=True, text=True)
     assert r.returncode == 1
     assert "expected 6 columns" in r.stderr
+
+
+@pytest.fixture(scope="module")
+def id_only(tmp_path_factory: pytest.TempPathFactory) -> list[str]:
+    """The `feed` fixture's instruments with price and direction left out of cancels."""
+    out = tmp_path_factory.mktemp("id_only")
+    cfg = SynthConfig(instruments=2, messages=5_000, seed=3, fills=100, id_only=True)
+    return [r["message_path"] for r in generate(cfg, out)]
+
+
+def test_id_only_feed_gives_the_same_book(
+    engine: Path, cpp: Path, id_only: list[str], tmp_path: Path
+) -> None:
+    assert ",,\n" in Path(id_only[0]).read_text()
+    s = run_cpp(engine, id_only, tmp_path / "cpp", "--verify")
+    assert s["verify_mismatches"] == 0
+    for p in s["partitions"]:
+        assert p["tracked"]
+        assert p["unknown_ids"] == p["duplicate_ids"] == p["id_mismatches"] == 0
+        assert p["resting_orders"] > 0
+    want = read_checkpoints(cpp / "checkpoints.csv")
+    assert read_checkpoints(tmp_path / "cpp" / "checkpoints.csv") == want
+    run(id_only, tmp_path / "py", checkpoint_every=500)
+    assert read_checkpoints(tmp_path / "py" / "checkpoints.csv") == want
+
+
+def test_tracking_a_full_feed_changes_nothing(
+    engine: Path, cpp: Path, feed: list[str], tmp_path: Path
+) -> None:
+    s = run_cpp(engine, feed, tmp_path, "--track-orders")
+    assert all(p["id_mismatches"] == p["unknown_ids"] == 0 for p in s["partitions"])
+    assert (tmp_path / "checkpoints.csv").read_bytes() == (cpp / "checkpoints.csv").read_bytes()

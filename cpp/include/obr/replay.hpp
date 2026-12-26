@@ -6,6 +6,7 @@
 #include "obr/book.hpp"
 #include "obr/histogram.hpp"
 #include "obr/lobster.hpp"
+#include "obr/order_map.hpp"
 #include "obr/risk.hpp"
 
 namespace obr {
@@ -17,6 +18,7 @@ struct ReplayConfig {
   int threads = 0;                    // 0 = hardware concurrency
   int top_n = 10;
   std::string out_dir;                // "" = no binary log
+  bool track_orders = false;          // keep every order by id; always on for id-only feeds
   bool verify = false;                // compare top-N with the orderbook file after every message
   std::vector<uint64_t> snapshot_at;  // sequence numbers to snapshot, ascending
 };
@@ -49,6 +51,11 @@ struct PartitionResult {
   std::vector<Snapshot> snapshots;
   uint64_t clamps = 0;
   uint64_t out_of_range = 0;
+  bool tracked = false;
+  uint64_t unknown_ids = 0;     // cancels and executions of orders never added
+  uint64_t duplicate_ids = 0;   // adds that reuse a resting id
+  uint64_t id_mismatches = 0;   // message disagrees with the tracked order
+  uint64_t resting_orders = 0;  // at the end
   uint64_t verify_rows = 0;
   uint64_t verify_mismatches = 0;
   std::vector<Level> final_bids, final_asks;

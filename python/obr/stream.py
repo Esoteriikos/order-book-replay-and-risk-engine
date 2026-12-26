@@ -17,7 +17,7 @@ from pathlib import Path
 
 import numpy as np
 
-from obr.book import Book
+from obr.book import Book, Orders
 from obr.lobster import (
     OWN_FILL,
     instrument_name,
@@ -55,13 +55,19 @@ def iter_updates(pair: dict, levels: int = 10):
     sizes = df["size"].to_numpy(np.int64)
     window_n = df["window_n"].to_numpy(np.int64)
     updates = iter(pair["window"])
+    ids = df["order_id"].to_numpy(np.int64)
+    orders = Orders()
+    if pair["first"]:
+        orders.resolve(*df.attrs["seed_message"])
     book = Book()
     book.seed(*pair["seed"])
     for rec in pair["records"]:
         i = int(rec["seq"]) - pair["first"]
         typ = int(types[i])
         if typ != OWN_FILL:
-            book.apply(typ, int(sides[i]), int(prices[i]), int(sizes[i]))
+            known = orders.resolve(typ, int(ids[i]), int(sides[i]), int(prices[i]), int(sizes[i]))
+            if known is not None:
+                book.apply(typ, *known)
             for _ in range(window_n[i]):
                 book.set(*next(updates))
         bid, ask = int(rec["bid"]), int(rec["ask"])

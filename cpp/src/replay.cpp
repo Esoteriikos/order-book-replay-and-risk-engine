@@ -87,6 +87,37 @@ bool row_matches(const Book& book, const BookRow& row, int top_n, std::vector<Le
   return true;
 }
 
+// Follows each order by id. For an id-only message it fills in price and side;
+// otherwise the message is trusted and compared with the tracked order.
+// Returns false if the message cannot be applied.
+bool track(OrderMap& orders, Message& m, PartitionResult& res) {
+  if (m.type == kAdd) {
+    if (m.size > 0 && !orders.insert({m.order_id, m.price, m.size, m.side})) {
+      ++res.duplicate_ids;
+      return false;
+    }
+    return true;
+  }
+  if (m.type < kCancel || m.type > kExecute) return true;
+  Order* o = orders.find(m.order_id);
+  if (!o) {
+    ++res.unknown_ids;
+    return m.side != 0;
+  }
+  if (m.side == 0) {
+    m.price = o->price;
+    m.side = o->side;
+    if (m.type == kDelete || m.size > o->size) m.size = o->size;
+  } else if (m.price != o->price || m.side != o->side) {
+    ++res.id_mismatches;
+  }
+  if (m.type == kDelete || m.size >= o->size)
+    orders.erase(o);
+  else
+    o->size -= m.size;
+  return true;
+}
+
 }  // namespace
 
 double calibrate_tsc(int ms) {
@@ -133,6 +164,12 @@ PartitionResult run_partition(const InstrumentInput& in, uint16_t instrument, co
   Book book = Book::centred(in.seed_mid, in.tick);
   for (const auto& s : in.seed) book.set(s.side, s.price, s.size);
   Risk risk(cfg.risk);
+  res.tracked = cfg.track_orders || in.id_only;
+  OrderMap orders(res.tracked ? 1 << 16 : 8);
+  if (res.tracked && in.first_seq == 1 && in.seed_message.type == kAdd) {
+    Message m0 = in.seed_message;
+    track(orders, m0, res);
+  }
 
   std::vector<BookRow> rows;
   if (cfg.verify && !in.orderbook_path.empty()) rows = load_orderbook(in.orderbook_path, cfg.top_n);
@@ -170,7 +207,12 @@ PartitionResult run_partition(const InstrumentInput& in, uint16_t instrument, co
       risk.on_fill(m.side, m.size);
       r.flags |= kFlagOwnFill;
     } else {
-      book.apply(m);
+      if (!res.tracked) {
+        book.apply(m);
+      } else {
+        Message whole = m;
+        if (track(orders, whole, res)) book.apply(whole);
+      }
       for (uint16_t k = 0; k < m.window_n; ++k, ++window) book.set(window->side, window->price, window->size);
     }
     risk.update(book, r);
@@ -218,6 +260,7 @@ PartitionResult run_partition(const InstrumentInput& in, uint16_t instrument, co
     res.checkpoints.push_back({last, book.hash(risk.position(), last)});
   res.clamps = book.clamps();
   res.out_of_range = book.out_of_range();
+  res.resting_orders = orders.size();
   book.top(1, cfg.top_n, res.final_bids);
   book.top(-1, cfg.top_n, res.final_asks);
   res.final_position = risk.position();

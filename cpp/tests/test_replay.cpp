@@ -216,6 +216,33 @@ TEST_CASE("window updates bring in and drop levels after their message") {
   CHECK_THROWS(load_instrument((dir.path / (stem + "message_1.csv")).string(), 100));
 }
 
+TEST_CASE("id-only messages take price and side from the order they name") {
+  TempDir dir("ids");
+  const auto p = (dir.path / "Q_message_1.csv").string();
+  write(p,
+        "1.0,1,7,100,999900,1\n"
+        "2.0,1,8,50,999900,1\n"
+        "3.0,2,7,30,,\n"       // 7 keeps 70
+        "4.0,4,8,50,,\n"       // 8 is gone
+        "5.0,3,8,50,,\n"       // so this names an unknown order
+        "6.0,1,7,10,999800,1\n"  // reuses a resting id
+        "7.0,3,7,0,,\n");      // a delete takes whatever is left
+  auto in = load_instrument(p, 100);
+  CHECK(in.id_only);
+  ReplayConfig cfg;
+  cfg.timing = false;
+  cfg.snapshot_at = {3};
+  auto r = run_all({in}, cfg, 0.0)[0];
+  REQUIRE(r.snapshots.size() == 1);
+  REQUIRE(r.snapshots[0].bids.size() == 1);
+  CHECK(r.snapshots[0].bids[0].size == 70);
+  CHECK(r.unknown_ids == 1);
+  CHECK(r.duplicate_ids == 1);
+  CHECK(r.resting_orders == 0);
+  CHECK(r.final_bids.empty());
+  CHECK(r.clamps == 0);
+}
+
 TEST_CASE("malformed input is an error, not a guess") {
   TempDir dir("bad");
   const auto p = dir.path / "X_message_1.csv";
@@ -224,6 +251,10 @@ TEST_CASE("malformed input is an error, not a guess") {
   write(p, "time,type,id,size,price,direction\n34200.1,1,11,100,999900,1\n");
   CHECK(load_messages(p.string()).size() == 1);
   write(p, "34200.1,1,11,abc,999900,1\n");
+  CHECK_THROWS(load_messages(p.string()));
+  write(p, "34200.1,1,11,5,,\n");  // an add must say where it rests
+  CHECK_THROWS(load_messages(p.string()));
+  write(p, "34200.1,1,11,5,999900,0\n");
   CHECK_THROWS(load_messages(p.string()));
   write(p, "34200.1,1,11,-5,999900,1\n");
   CHECK_THROWS(load_messages(p.string()));

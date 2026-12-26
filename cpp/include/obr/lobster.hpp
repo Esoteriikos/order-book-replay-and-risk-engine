@@ -25,6 +25,8 @@ struct InstrumentInput {
   std::string orderbook_path;      // may be empty
   std::string fills_path;          // may be empty
   std::vector<Message> messages;   // feed and own fills merged by time, without the seed message
+  Message seed_message{};          // message 0, already in the seed, when first_seq is 1
+  bool id_only = false;            // some cancels or executions give only the order id
   std::vector<SeedLevel> seed;     // orderbook row 0, if any
   std::vector<WindowUpdate> window;  // consumed in order through Message::window_n
   int32_t tick = 100;
