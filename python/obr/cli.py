@@ -1,0 +1,317 @@
+"""`obr` command line: synth, replay, baseline, compare, stream, demo."""
+
+from __future__ import annotations
+
+import argparse
+import csv
+import json
+import platform
+import subprocess
+import sys
+from pathlib import Path
+
+from obr.build import ROOT, build, run_engine
+
+
+def _add_inputs(p: argparse.ArgumentParser) -> None:
+    p.add_argument("inputs", nargs="*", help="LOBSTER message files (*_message_N.csv)")
+    p.add_argument("--data", default=None, help="directory: use every *_message_*.csv in it")
+
+
+def _resolve_inputs(args: argparse.Namespace) -> list[str]:
+    paths = [str(Path(p)) for p in args.inputs]
+    if args.data:
+        paths += sorted(str(p) for p in Path(args.data).glob("*_message_*.csv"))
+    if not paths:
+        sys.exit("no input files: pass message files or --data DIR (run `obr synth` first)")
+    return paths
+
+
+def cmd_synth(args: argparse.Namespace) -> int:
+    from obr.synth import SynthConfig, generate
+
+    cfg = SynthConfig(
+        instruments=args.instruments,
+        messages=args.messages,
+        seed=args.seed,
+        levels=args.levels,
+        fills=args.fills,
+    )
+    res = generate(cfg, args.out)
+    for r in res:
+        print(f"{r['name']}: {r['messages']} messages, {r['fills']} fills -> {r['message_path']}")
+    return 0
+
+
+def cmd_fills(args: argparse.Namespace) -> int:
+    from obr.synth import sample_fills
+
+    for p in _resolve_inputs(args):
+        out, n = sample_fills(p, args.fraction, args.seed)
+        print(f"{n} fills -> {out}")
+    return 0
+
+
+def cmd_fetch(args: argparse.Namespace) -> int:
+    from obr.fetch import fetch
+
+    messages = []
+    for t in args.tickers:
+        r = fetch(t, args.out)
+        messages += [f for f in r["files"] if "_message_" in f]
+        print(f"{r['ticker']}: {r['url']}\n  sha256 {r['sha256']}")
+        for f in r["files"]:
+            print(f"  {f}")
+    return _prepare(messages)
+
+
+def _prepare(paths: list[str]) -> int:
+    from concurrent.futures import ProcessPoolExecutor
+
+    from obr.window import write_window
+
+    with ProcessPoolExecutor(max_workers=min(len(paths), 4)) as pool:
+        for r in pool.map(write_window, paths):
+            print(
+                f"{r['path']}: {r['updates']} edge levels over {r['messages']} messages, "
+                f"{r['unexplained']} unexplained differences"
+            )
+    return 0
+
+
+def cmd_prepare(args: argparse.Namespace) -> int:
+    return _prepare(_resolve_inputs(args))
+
+
+def cmd_build(args: argparse.Namespace) -> int:
+    exe = build(tests=args.tests)
+    print(exe)
+    return 0
+
+
+def cmd_replay(args: argparse.Namespace) -> int:
+    paths = _resolve_inputs(args)
+    eng = [
+        "--out",
+        args.out,
+        "--checkpoint-every",
+        str(args.checkpoint_every),
+        "--window",
+        str(args.window),
+        "--z",
+        str(args.z),
+    ]
+    if args.threads:
+        eng += ["--threads", str(args.threads)]
+    if args.verify:
+        eng.append("--verify")
+    if args.no_timing:
+        eng.append("--no-timing")
+    for p in paths:
+        eng += ["--input", p]
+    r = run_engine(eng)
+    sys.stdout.write(r.stdout)
+    sys.stderr.write(r.stderr)
+    return r.returncode
+
+
+def cmd_baseline(args: argparse.Namespace) -> int:
+    from obr.baseline import run
+
+    paths = _resolve_inputs(args)
+    s = run(paths, args.out, args.window, args.z, args.checkpoint_every, not args.no_timing)
+    lat = s.get("latency_ns")
+    line = (
+        f"baseline: {s['messages']} messages, {s['instruments']} instruments: "
+        f"parse {s['parse_s']:.3f} s, replay {s['replay_wall_s']:.3f} s, "
+        f"{s['messages_per_s']:.0f} msg/s"
+    )
+    if lat:
+        line += f", latency p50 {lat['p50']} ns, p99 {lat['p99']} ns, max {lat['max']} ns"
+    print(line)
+    return 0
+
+
+def read_checkpoints(path: Path) -> dict[tuple[str, int], str]:
+    out: dict[tuple[str, int], str] = {}
+    with open(path, newline="") as f:
+        for row in csv.DictReader(f):
+            out[(row["instrument"], int(row["seq"]))] = row["hash"]
+    return out
+
+
+def cmd_compare(args: argparse.Namespace) -> int:
+    a = read_checkpoints(Path(args.a) / "checkpoints.csv")
+    b = read_checkpoints(Path(args.b) / "checkpoints.csv")
+    keys = sorted(set(a) | set(b))
+    bad = 0
+    for k in keys:
+        ha, hb = a.get(k), b.get(k)
+        if ha != hb:
+            bad += 1
+            print(f"MISMATCH {k[0]} seq {k[1]}: {ha} vs {hb}")
+    print(f"{len(keys)} checkpoints, {bad} mismatches")
+    return 1 if bad else 0
+
+
+def cmd_stream(args: argparse.Namespace) -> int:
+    import asyncio
+
+    from obr.stream import serve
+
+    paths = _resolve_inputs(args)
+    asyncio.run(serve(paths, args.log, args.host, args.port, args.rate, args.levels))
+    return 0
+
+
+def cmd_demo(args: argparse.Namespace) -> int:
+    """Generate a feed, build if needed, replay, print p50/p99."""
+    from obr.synth import SynthConfig, generate
+
+    data = Path(args.data)
+    if not list(data.glob("*_message_*.csv")) or args.regen:
+        print(f"generating {args.instruments} x {args.messages} messages into {data}")
+        generate(
+            SynthConfig(instruments=args.instruments, messages=args.messages, seed=args.seed), data
+        )
+    paths = sorted(str(p) for p in data.glob("*_message_*.csv"))
+    out = Path(args.out)
+    inputs = [a for p in paths for a in ("--input", p)]
+    # Verify first, then time: reading the orderbook file would disturb the caches.
+    check = run_engine(["--no-timing", "--verify", *inputs])
+    sys.stdout.write(check.stdout)
+    sys.stderr.write(check.stderr)
+    if check.returncode:
+        return check.returncode
+    r = run_engine(["--out", str(out), *inputs])
+    sys.stdout.write(r.stdout)
+    sys.stderr.write(r.stderr)
+    if r.returncode:
+        return r.returncode
+    summary = json.loads((out / "summary.json").read_text())
+    lat = summary["latency_ns"]
+    print()
+    print(
+        f"engine: {summary['messages']} messages on {summary['instruments']} instruments, "
+        f"{summary['threads']} threads, {summary['messages_per_s']:.0f} msg/s"
+    )
+    print(
+        f"per-message latency: p50 {lat['p50']} ns, p99 {lat['p99']} ns, "
+        f"p99.9 {lat['p999']} ns, max {lat['max']} ns"
+    )
+    print(f"risk log: {out}")
+    return r.returncode
+
+
+def cmd_sysinfo(args: argparse.Namespace) -> int:
+    info = {
+        "platform": platform.platform(),
+        "machine": platform.machine(),
+        "python": sys.version.split()[0],
+    }
+    try:
+        if platform.system() == "Windows":
+            cpu = subprocess.run(
+                ["powershell", "-NoProfile", "-Command", "(Get-CimInstance Win32_Processor).Name"],
+                capture_output=True,
+                text=True,
+            ).stdout.strip()
+        else:
+            cpu = ""
+            for line in Path("/proc/cpuinfo").read_text().splitlines():
+                if line.startswith("model name"):
+                    cpu = line.split(":", 1)[1].strip()
+                    break
+        info["cpu"] = cpu
+    except Exception as e:  # noqa: BLE001
+        info["cpu"] = f"unknown ({e})"
+    try:
+        info["commit"] = subprocess.run(
+            ["git", "rev-parse", "--short", "HEAD"], cwd=ROOT, capture_output=True, text=True
+        ).stdout.strip()
+    except Exception:  # noqa: BLE001
+        info["commit"] = "unknown"
+    print(json.dumps(info, indent=2))
+    return 0
+
+
+def main(argv: list[str] | None = None) -> int:
+    ap = argparse.ArgumentParser(prog="obr", description=__doc__)
+    sub = ap.add_subparsers(dest="cmd", required=True)
+
+    p = sub.add_parser("synth", help="write a seeded feed in the LOBSTER layout")
+    p.add_argument("--out", default="data/synth")
+    p.add_argument("--instruments", type=int, default=4)
+    p.add_argument("--messages", type=int, default=200_000)
+    p.add_argument("--seed", type=int, default=1)
+    p.add_argument("--levels", type=int, default=10)
+    p.add_argument("--fills", type=int, default=200)
+    p.set_defaults(fn=cmd_synth)
+
+    p = sub.add_parser("fetch", help="download LOBSTER's public sample files")
+    p.add_argument("tickers", nargs="+", choices=["AAPL", "AMZN", "GOOG", "INTC", "MSFT"])
+    p.add_argument("--out", default="data/lobster")
+    p.set_defaults(fn=cmd_fetch)
+
+    p = sub.add_parser("prepare", help="find levels crossing a level-N feed's visible depth")
+    _add_inputs(p)
+    p.set_defaults(fn=cmd_prepare)
+
+    p = sub.add_parser("fills", help="mark a sample of the feed's executions as own fills")
+    _add_inputs(p)
+    p.add_argument("--fraction", type=float, default=0.02)
+    p.add_argument("--seed", type=int, default=1)
+    p.set_defaults(fn=cmd_fills)
+
+    p = sub.add_parser("build", help="build the C++ engine with CMake")
+    p.add_argument("--tests", action="store_true")
+    p.set_defaults(fn=cmd_build)
+
+    for name, fn, helptext in (
+        ("replay", cmd_replay, "run the C++ engine"),
+        ("baseline", cmd_baseline, "run the pandas baseline"),
+    ):
+        p = sub.add_parser(name, help=helptext)
+        _add_inputs(p)
+        p.add_argument("--out", required=True)
+        p.add_argument("--checkpoint-every", type=int, default=10_000)
+        p.add_argument("--window", type=int, default=1000)
+        p.add_argument("--z", type=float, default=2.326)
+        p.add_argument("--no-timing", action="store_true")
+        if name == "replay":
+            p.add_argument("--threads", type=int, default=0)
+            p.add_argument("--verify", action="store_true")
+        p.set_defaults(fn=fn)
+
+    p = sub.add_parser("compare", help="compare checkpoints.csv of two runs")
+    p.add_argument("a")
+    p.add_argument("b")
+    p.set_defaults(fn=cmd_compare)
+
+    p = sub.add_parser("stream", help="serve a risk log over WebSocket for the view")
+    _add_inputs(p)
+    p.add_argument("--log", required=True, help="directory with <name>.risk.bin")
+    p.add_argument("--host", default="127.0.0.1")
+    p.add_argument("--port", type=int, default=8765)
+    p.add_argument("--rate", type=float, default=50.0, help="updates per second (0 = unpaced)")
+    p.add_argument("--levels", type=int, default=10)
+    p.set_defaults(fn=cmd_stream)
+
+    p = sub.add_parser("demo", help="generate a feed, build, replay, print p50/p99")
+    p.add_argument("--data", default="data/synth")
+    p.add_argument("--out", default="results/raw/demo")
+    p.add_argument("--instruments", type=int, default=4)
+    p.add_argument("--messages", type=int, default=50_000)
+    p.add_argument("--seed", type=int, default=1)
+    p.add_argument("--regen", action="store_true")
+    p.set_defaults(fn=cmd_demo)
+
+    p = sub.add_parser("sysinfo", help="print CPU, OS, Python and commit as JSON")
+    p.set_defaults(fn=cmd_sysinfo)
+
+    args = ap.parse_args(argv)
+    return args.fn(args)
+
+
+if __name__ == "__main__":
+    sys.exit(main())
