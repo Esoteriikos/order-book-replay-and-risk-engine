@@ -16,8 +16,8 @@ This generates a feed for four instruments, builds the engine, checks ten levels
 
 ```
 verify: 199996 rows, 0 mismatches
-engine: 200796 messages on 4 instruments, 4 threads, 1516452 msg/s
-per-message latency: p50 151 ns, p99 215 ns, p99.9 1727 ns, max 10105003 ns
+engine: 200796 messages on 4 instruments, 4 threads, 8523510 msg/s
+per-message latency: p50 123 ns, p99 207 ns, p99.9 351 ns, max 193716 ns
 ```
 
 On Windows, install GCC through [MSYS2](https://www.msys2.org/) and the command finds it:
@@ -58,35 +58,50 @@ AMZN and GOOG for one trading day, 418,029 events: LOBSTER's level-10 samples fo
 
 | | Messages/s | p50 | p99 | Peak memory |
 |---|---|---|---|---|
-| pandas baseline | 20,264 | 19.5 µs | 157.9 µs | 165 MB |
-| engine, 1 thread | 927,932 | 143 ns | 287 ns | 25 MB |
-| engine, 2 threads | 1,513,205 | 167 ns | 271 ns | 30 MB |
+| pandas baseline | 159,765 | 5.4 µs | 8.0 µs | 204 MB |
+| engine, 1 thread | 7,775,073 | 71 ns | 91 ns | 25 MB |
+| engine, 2 threads | 12,031,325 | 71 ns | 91 ns | 30 MB |
 
-One engine thread handles 46 times as many messages per second as the baseline on this data, with a median latency 136 times lower. Both replay the same files, write the same log and end with the same checkpoint hashes in every run.
+One engine thread handles 49 times as many messages per second as the baseline on this data, and its p99 is 88 times lower. Both replay the same files, write the same log and end with the same checkpoint hashes in every run.
 
 - **Baseline:** pandas loads the files, then a Python loop keeps each side in a dict and computes the same risk (`python/obr/baseline.py`).
-- **Latency** covers the book update, risk and the log record for one message. **Throughput** covers the whole replay, including writing the log to disk.
-- **Hardware:** Intel Core Ultra 7 155U, Windows 11, GCC 15.2.0, Python 3.12.11, commit `090d84c`. Each row is the median of 15 engine runs or 5 baseline runs, taken while other programs kept the CPU at 100%.
+- **Latency** covers the book update, risk and the log record for one message. **Throughput** covers the whole replay, including writing the log.
+- **Hardware:** GitHub-hosted runner, AMD EPYC 9V74, Ubuntu 24.04, GCC 13.3.0, Python 3.12.3, commit `deb8736`. Medians of 9 engine runs and 3 baseline runs.
 
-Every run, with ranges and machine load, is in [`results/lobster.json`](results/lobster.json). The [write-up](docs/writeup.md) covers the method and the design.
+On the same runner:
+
+- **Damaged feeds:** with messages lost, garbled, repeated and up to 300 places late, the engine reported exactly the 529 messages that were missing from AMZN and GOOG. After reloading from the snapshot file at each gap, all ten levels matched in every one of the 417,394 rows compared.
+- **Long feeds:** 16,042,779 generated messages, a 618 MB file, replay inside a container limited to 32 MB, risk log included.
+- **Wide feeds:** 64 generated instruments replay on 4 threads at 3.3 million messages per second, with order tracking on.
 
 To reproduce, after the fetch and fills commands above:
 
 ```
-uv run obr measure --data data/lobster --out results/lobster.json --source "LOBSTER samples"
+uv run obr measure --data data/lobster --out out/lobster.json --source "LOBSTER samples"
+uv run obr layouts --data data/lobster --out out/layouts.json --source "LOBSTER samples"
+uv run obr disturb --data data/lobster --report out/damage.json --drop 0.001 --burst 5 --repeat 0.01 --late 300 --garble 0.0005
+uv run obr load --out out/load.json
+scripts/ceiling.sh 16000000 out/ceiling.json 32 64
 ```
+
+The reports are in [`results/`](results). The [write-up](docs/writeup.md) covers the method, the design and every table.
 
 ## Design
 
-**The book is a flat array.** Each side is an array of sizes indexed by price tick, so the levels around the touch share a few cache lines. When the best level empties, a two-level bitmap finds the next one in a handful of instructions, however far away it is.
+**The book is a flat array.** Each side is an array of sizes indexed by price tick. When the best level empties, a two-level bitmap finds the next one in a handful of instructions, however far away it is. On AMZN and GOOG it takes 13 ns per message where `std::map` takes 43 ns.
+
+**Orders are followed by id when the feed needs it.** Some feeds name only the order in a cancel or execution. The engine keeps resting orders in one flat hash table that deletes without leaving gaps to search past. An id-only feed ends with the same book, hash for hash, as the full one.
 
 **The visible window is handled exactly.** A level-10 feed only reports events inside the ten visible levels: when one empties, the eleventh appears without a message. `obr prepare`, which `obr fetch` runs for you, records the levels that cross the edge of the view, and the engine applies each one right after the message that caused it. On AMZN and GOOG all ten levels match LOBSTER's own orderbook file after each of 417,662 messages.
 
-**Replay is deterministic.** Each instrument is one partition, replayed in file order on one thread, and results are collected in input order. The book is hashed every 10,000 messages. Hashes and risk logs are byte-identical for any thread count, apart from the latency field, and risk values equal the Python baseline bit for bit.
+**Missing data is never silent.** Feeds with sequence numbers are put back in order. Each run of missing messages becomes one event in the log, and records after it are flagged until the book is reloaded.
+
+**Replay is deterministic.** Each instrument is one partition, replayed in order on one thread, and results are collected in input order. The book is hashed every 10,000 messages. Hashes and risk logs are byte-identical for any thread count, apart from the latency field, and risk values equal the Python baseline bit for bit.
 
 **Choices rejected:**
 
-- `std::map` for price levels, because every lookup walks nodes scattered over the heap.
+- `std::map` for price levels: 3.2 times the time per message on AMZN and GOOG.
+- `std::unordered_map` for orders: 1.9 times the time of the flat table on the same data.
 - Serving the WebSocket from the engine. The stream reads the engine's log, which keeps sockets out of the timed loop.
 
 [`docs/writeup.md`](docs/writeup.md) explains the design in full, and [`docs/record.md`](docs/record.md) describes the log format.
